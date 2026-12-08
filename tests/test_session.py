@@ -238,3 +238,34 @@ def test_a_saved_game_picks_its_own_dungeon(tmp_path: Path) -> None:
     make_session(tmp_path).start()  # a pythonwood save in proj
     session = Session(AzurathSettings(workspace=tmp_path / "proj"))
     assert session.game.dungeon.id == "pythonwood"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGTERM; Windows front ends use taskkill /T")
+def test_stopping_the_game_stops_the_program_it_is_running(tmp_path: Path) -> None:
+    import signal
+    import subprocess
+
+    assert gitcheck.set_global_identity("Ada Lovelace", "ada@example.com").ok
+    folder = tmp_path / "proj"
+    late = tmp_path / "late.txt"
+    game = subprocess.Popen(
+        [sys.executable, "-m", "azurath.session", "-d", "pythonwood", "-w", str(folder)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert game.stdin and game.stdout
+    game.stdout.readline()  # ready
+    game.stdin.write(json.dumps({"id": 1, "type": "start"}) + "\n")
+    game.stdin.flush()
+    game.stdout.readline()
+    (folder / "slow.py").write_text(
+        f"import time\ntime.sleep(3)\nopen({str(late)!r}, 'w').close()\n", encoding="utf-8"
+    )
+    game.stdin.write(json.dumps({"id": 2, "type": "run", "line": "python slow.py"}) + "\n")
+    game.stdin.flush()
+    time.sleep(1)
+    game.send_signal(signal.SIGTERM)
+    game.wait(timeout=10)
+    time.sleep(3)
+    assert not late.exists()

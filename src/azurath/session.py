@@ -18,10 +18,15 @@ another language (the VS Code extension is JavaScript) can use it too.
 
 from __future__ import annotations
 
+import codecs
+import contextlib
 import io
 import json
+import os
+import signal
 import subprocess
 import sys
+import threading
 from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
@@ -40,6 +45,121 @@ from azurath.workspace import Workspace
 PROTOCOL_VERSION = 1
 
 
+OUTPUT_LIMIT = 100_000  # characters kept from each end of a program's output
+TIMEOUT = 300  # seconds a program may run before it's stopped
+
+
+class _BoundedOutput:
+    """A program's output, keeping the start and the end when there's too much of it.
+
+    A beginner's accidental ``while True: print(...)`` prints without end; holding all
+    of it would use up the computer's memory long before the timeout.
+    """
+
+    def __init__(self, limit: int = OUTPUT_LIMIT) -> None:
+        self.limit = limit
+        self.head: list[str] = []
+        self.head_size = 0
+        self.tail: deque[str] = deque()
+        self.tail_size = 0
+        self.dropped = 0
+
+    def add(self, chunk: str) -> None:
+        if self.head_size < self.limit:
+            take = chunk[: self.limit - self.head_size]
+            self.head.append(take)
+            self.head_size += len(take)
+            chunk = chunk[len(take) :]
+        if not chunk:
+            return
+        self.tail.append(chunk)
+        self.tail_size += len(chunk)
+        while self.tail_size > self.limit:
+            first = self.tail[0]
+            extra = self.tail_size - self.limit
+            if len(first) <= extra:
+                self.tail.popleft()
+                self.tail_size -= len(first)
+                self.dropped += len(first)
+            else:
+                self.tail[0] = first[extra:]
+                self.tail_size -= extra
+                self.dropped += extra
+
+    def text(self) -> str:
+        head, tail = "".join(self.head), "".join(self.tail)
+        if self.dropped:
+            return f"{head}\n… ({self.dropped:,} more characters not shown) …\n{tail}"
+        return head + tail
+
+
+def _new_process_group() -> dict[str, Any]:
+    """Popen options that put the program and everything it starts in one group."""
+    if sys.platform == "win32":
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
+def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
+    """Stop a program and every program it started (a shell's children, `uv run`'s python)."""
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    else:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
+    with contextlib.suppress(OSError):
+        proc.kill()
+
+
+def run_captured(
+    argv: list[str], cwd: Path, env: dict[str, str], timeout: float = TIMEOUT
+) -> tuple[int, str, bool]:
+    """Run a program, returning (exit code, output, whether it was stopped for running too long).
+
+    The output is bounded (see :class:`_BoundedOutput`); a program that runs too long is
+    stopped together with everything it started, and what it printed is kept.
+    """
+    proc = subprocess.Popen(
+        argv,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,  # nobody can type into a front end's program yet
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        **_new_process_group(),
+    )
+    output = _BoundedOutput()
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    assert proc.stdout is not None
+    stdout = proc.stdout
+
+    def drain() -> None:
+        while chunk := stdout.read1(65536):
+            output.add(decoder.decode(chunk))
+        output.add(decoder.decode(b"", final=True))
+
+    reader = threading.Thread(target=drain, daemon=True)
+    reader.start()
+    stopped = False
+    try:
+        code = proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        code = proc.wait()
+        stopped = True
+    reader.join(timeout=2)
+    if reader.is_alive():  # something it started in the background still holds the output
+        _kill_tree(proc)
+        reader.join(timeout=2)
+    stdout.close()
+    return (124 if stopped else code), output.text(), stopped
+
+
 class CapturingWorkspace(Workspace):
     """A workspace whose programs print into the game's output instead of the terminal."""
 
@@ -47,28 +167,25 @@ class CapturingWorkspace(Workspace):
         super().__init__(root)
         self.console = console
 
-    def interactive(self, argv: list[str]) -> int:
+    def interactive(self, argv: list[str], timeout: float | None = None) -> int:
         try:
-            proc = subprocess.run(
-                argv,
-                cwd=self.root,
-                env=self.env(),
-                stdin=subprocess.DEVNULL,  # nobody can type into a front end's program yet
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=300,
-            )
+            code, output, stopped = run_captured(argv, self.root, self.env(), timeout or TIMEOUT)
         except FileNotFoundError:
             return 127
-        except subprocess.TimeoutExpired:
-            self.console.print(Text("(stopped after 5 minutes)", style="yellow"))
-            return 124
-        if proc.stdout:
-            self.console.print(Text(proc.stdout.rstrip("\n")))
-        return proc.returncode
+        if output.endswith("\n"):
+            output = output[:-1]
+        if output:
+            # soft_wrap: keep the program's own line breaks (long lines, `git diff`, code).
+            self.console.print(Text(output), soft_wrap=True)
+        if stopped:
+            self.console.print(
+                Text(
+                    f"(stopped after {int(timeout or TIMEOUT)} seconds, with everything it "
+                    "started. Programs that keep running, like servers, need a real terminal.)",
+                    style="yellow",
+                )
+            )
+        return code
 
 
 @dataclass
@@ -140,6 +257,15 @@ class Result:
     quit: bool = False
 
 
+def _saved_or_default_dungeon(settings: AzurathSettings) -> Dungeon:
+    """The dungeon to play, as ``azurath play`` picks it: asked for, saved in the folder, or
+    the default."""
+    from azurath.cli import resolve_dungeon
+    from azurath.content import load_atlas
+
+    return resolve_dungeon(settings, load_atlas()) or load_dungeon()
+
+
 class Session:
     """One player's game, driven a command at a time."""
 
@@ -172,7 +298,7 @@ class Session:
             settings,
             console=self.console,
             input_fn=self._answer,
-            dungeon=dungeon or load_dungeon(settings.dungeon or "enterprise"),
+            dungeon=dungeon or _saved_or_default_dungeon(settings),
         )
         self.game.ws = CapturingWorkspace(self.game.ws.root, self.console)
         self._opened: list[str] = []
@@ -180,6 +306,7 @@ class Session:
         self.game.open_file = self._opening
         self.last_report: Report | None = None
         self.started = False
+        self.quit = False  # the game ended (or never started): nothing more runs
 
     # --- input -------------------------------------------------------------------------
 
@@ -212,26 +339,65 @@ class Session:
     def start(
         self, answers: Iterable[str] = (), answers_for: dict[str, str] | None = None
     ) -> Result:
-        """Greet the player, creating the workspace if needed (with default answers)."""
-        self.answers.extend(answers)
-        self.answers_for.update(answers_for or {})
-        ok = self.game.start()
-        self.started = True
-        return self._collect("start", quit=not ok)
+        """Greet the player, creating the workspace if needed.
 
-    def run(self, line: str, answers: Iterable[str] = ()) -> Result:
-        """Run one command, like typing it at the prompt."""
-        if not self.started:
-            self.start()
-        self.answers.extend(answers)
-        verb = line.strip().split(" ", 1)[0].lower()
-        if verb in {"shell", "terminal"}:
-            self.game.out.warn("This window has no terminal to hand over. Use `!<command>`.")
-            return self._collect(line)
-        result = self.game.handle(line)
+        ``answers`` and ``answers_for`` are only for this call: questions they don't
+        answer take their defaults, and unused answers are thrown away, so they can't
+        say yes to a later question by accident.
+        """
+        if self.quit:
+            return self._collect("start", quit=True)
+        self._give(answers, answers_for)
+        try:
+            if self.started:  # already greeted: just show where the player is
+                self.game.cmd_look("")
+            elif not self._start_game():
+                return self._collect("start", quit=True)
+        finally:
+            self._forget_answers()
+        return self._collect("start")
+
+    def run(
+        self, line: str, answers: Iterable[str] = (), answers_for: dict[str, str] | None = None
+    ) -> Result:
+        """Run one command, like typing it at the prompt.
+
+        Before the first ``start``, the game starts first, and ``answers`` go to its
+        questions before the command's (as if they were typed in that order). If the
+        start is declined, the command doesn't run.
+        """
+        if self.quit:
+            return self._collect(line, quit=True)
+        self._give(answers, answers_for)
+        try:
+            if not self.started and not self._start_game():
+                return self._collect(line, quit=True)
+            verb = line.strip().split(" ", 1)[0].lower()
+            if verb in {"shell", "terminal"}:
+                self.game.out.warn("This window has no terminal to hand over. Use `!<command>`.")
+                return self._collect(line)
+            result = self.game.handle(line)
+        finally:
+            self._forget_answers()
         if isinstance(result, Report):
             self.last_report = result
+        if result is QUIT:
+            self.quit = True
         return self._collect(line, quit=result is QUIT)
+
+    def _start_game(self) -> bool:
+        ok = self.game.start()
+        self.started = ok
+        self.quit = not ok
+        return ok
+
+    def _give(self, answers: Iterable[str], answers_for: dict[str, str] | None) -> None:
+        self.answers.extend(answers)
+        self.answers_for.update(answers_for or {})
+
+    def _forget_answers(self) -> None:
+        self.answers.clear()
+        self.answers_for.clear()
 
     # --- state -------------------------------------------------------------------------
 
@@ -282,7 +448,7 @@ class Session:
             description=room.description,
             npc=room.npc.name if room.npc else None,
             pages=[page.title for page in room.pages],
-            pages_read=state.pages.get(room.id, 0),
+            pages_read=len(room.pages) - len(state.unread_pages(room.id, len(room.pages))),
             quest=room.quest.title if room.quest else None,
             quest_brief=room.quest.brief if room.quest else None,
             quest_done=game.quest_done(room),
@@ -312,7 +478,7 @@ def _handle(session: Session, message: dict[str, Any]) -> dict[str, Any]:
     if kind == "start":
         result = session.start(answers, message.get("answers_for") or {})
     elif kind == "run":
-        result = session.run(str(message.get("line", "")), answers)
+        result = session.run(str(message.get("line", "")), answers, message.get("answers_for"))
     elif kind == "snapshot":
         return {"type": "snapshot", "snapshot": asdict(session.snapshot())}
     else:
@@ -335,11 +501,13 @@ def serve(session: Session, stdin: TextIO, stdout: TextIO) -> None:
     for line in stdin:
         if not line.strip():
             continue
+        message: Any = None  # never the previous line's, so a bad line's error has no id
         try:
             message = json.loads(line)
+            if not isinstance(message, dict):
+                raise ValueError("each line must be a JSON object")
             reply = _handle(session, message)
         except Exception as exc:  # a front end must never see the game crash
-            message = message if isinstance(locals().get("message"), dict) else {}
             reply = {"type": "error", "error": f"{type(exc).__name__}: {exc}"}
         reply["id"] = message.get("id") if isinstance(message, dict) else None
         stdout.write(json.dumps(reply) + "\n")

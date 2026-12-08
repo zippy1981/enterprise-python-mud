@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import shlex
+import sys
+import time
 from pathlib import Path
+
+import pytest
 
 from azurath import gitcheck
 from azurath.content import load_dungeon
@@ -124,3 +130,111 @@ def test_answers_for_says_yes_to_one_question_by_its_wording(tmp_path: Path) -> 
     session = make_session(tmp_path)
     result = session.start(answers_for={"Create it now?": "y"})
     assert not result.quit and (folder / ".azurath").is_dir()
+
+
+# --- Junie's review of #17 -------------------------------------------------------------
+
+
+def test_answers_are_only_for_their_own_command(tmp_path: Path) -> None:
+    session = make_session(tmp_path)
+    session.start()
+    session.run("help", answers=["y", "y"], answers_for={"Overwrite": "y"})
+    assert not session.answers and not session.answers_for
+    # A later question takes its default; the leftover "y"s are gone.
+    assert session.game.confirm("Overwrite your file?", default=False) is False
+
+
+def test_a_declined_start_runs_nothing(tmp_path: Path) -> None:
+    session = make_session(tmp_path)
+    result = session.run("scaffold", answers=["n"])  # the start's "Create it now?" first
+    assert result.quit and "Farewell" in result.text
+    assert not (tmp_path / "proj").exists()
+    again = session.run("look")
+    assert again.quit and not (tmp_path / "proj").exists()
+
+
+def test_a_command_before_start_gives_its_answers_to_the_start_first(tmp_path: Path) -> None:
+    session = make_session(tmp_path)
+    result = session.run("status", answers=["y", "Grace"])
+    assert not result.quit and session.snapshot().player == "Grace"
+    assert "XP" in result.text  # and then the command ran
+
+
+def test_starting_twice_just_looks(tmp_path: Path) -> None:
+    session = make_session(tmp_path)
+    session.start(answers=["y", "Grace"])
+    again = session.start(answers=["y", "Someone else"])
+    assert not again.quit and session.snapshot().player == "Grace"
+    assert session.snapshot().room_name in again.text
+
+
+def test_program_output_keeps_its_own_lines(tmp_path: Path) -> None:
+    session = make_session(tmp_path)
+    session.start()
+    script = 'print("x" * 150)\nprint("end")\n'
+    (tmp_path / "proj" / "wide.py").write_text(script, encoding="utf-8")
+    text = session.run("python wide.py").text
+    assert "x" * 150 + "\n" in text  # not wrapped at the console's width
+
+
+def test_endless_output_is_bounded(tmp_path: Path) -> None:
+    from azurath.session import OUTPUT_LIMIT, run_captured
+
+    code, output, stopped = run_captured(
+        [sys.executable, "-c", "for _ in range(3000): print('y' * 999)"],
+        tmp_path,
+        dict(os.environ),
+    )
+    assert code == 0 and not stopped
+    assert len(output) < 2 * OUTPUT_LIMIT + 200
+    assert "more characters not shown" in output and output.rstrip().endswith("y")
+
+
+def test_a_slow_program_is_stopped_but_its_output_kept(tmp_path: Path) -> None:
+    from azurath.session import run_captured
+
+    code, output, stopped = run_captured(
+        [sys.executable, "-c", "import time\nprint('before', flush=True)\ntime.sleep(30)"],
+        tmp_path,
+        dict(os.environ),
+        timeout=1,
+    )
+    assert stopped and code == 124 and "before" in output
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses POSIX shell syntax (& and wait)")
+def test_a_stopped_program_takes_what_it_started_with_it(tmp_path: Path) -> None:
+    from azurath.session import run_captured
+
+    late = tmp_path / "late.txt"
+    child = f"import time; time.sleep(2); open({str(late)!r}, 'w').close()"
+    script = f"{shlex.quote(sys.executable)} -c {shlex.quote(child)} & wait"
+    _code, _output, stopped = run_captured(["sh", "-c", script], tmp_path, dict(os.environ), 0.5)
+    assert stopped
+    time.sleep(3)
+    assert not late.exists()  # the background child was stopped too
+
+
+def test_pages_read_counts_every_page_opened(tmp_path: Path) -> None:
+    session = make_session(tmp_path)
+    session.start()
+    if len(session.game.room.pages) < 2:
+        pytest.skip("the first room has one page")
+    session.run("read 2")
+    session.run("read 1")
+    assert session.snapshot().pages_read == 2
+
+
+def test_a_bad_line_gets_an_error_without_the_previous_id(tmp_path: Path) -> None:
+    session = make_session(tmp_path)
+    stdin = io.StringIO(json.dumps({"id": 5, "type": "snapshot"}) + "\n{not json\n")
+    stdout = io.StringIO()
+    serve(session, stdin, stdout)
+    replies = [json.loads(line) for line in stdout.getvalue().splitlines()]
+    assert replies[-1]["type"] == "error" and replies[-1]["id"] is None
+
+
+def test_a_saved_game_picks_its_own_dungeon(tmp_path: Path) -> None:
+    make_session(tmp_path).start()  # a pythonwood save in proj
+    session = Session(AzurathSettings(workspace=tmp_path / "proj"))
+    assert session.game.dungeon.id == "pythonwood"

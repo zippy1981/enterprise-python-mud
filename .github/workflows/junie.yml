@@ -1,0 +1,12 @@
+name: Junie Workflow
+on:
+  pull_request:
+    branches: [ main ]
+jobs:
+  junie-review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - uses: junie/junie-action@latest
+        with:
+          mode: review

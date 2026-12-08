@@ -30,7 +30,8 @@ npc:
       "Grizzle the gnome replaces your functions with broken ones, like a `feed`
       that forgets the 100 limit, and then runs your tests. If your tests still
       say green, they weren't really checking! Real programmers call this
-      **mutation testing**. Tests that can catch a sneaky gnome are good tests."
+      **mutation testing** (a *mutation* is a small change, like a typo on
+      purpose). Tests that can catch a sneaky gnome are good tests."
     why test: |
       "Tests are like a safety net for a trapeze artist. Once you have them, you
       can change your code bravely. If you break something, a test turns red and
@@ -102,10 +103,10 @@ pages:
 
       ```python
       def test_19_energy_is_tired():
-          assert is_tired(19) == True
+          assert is_tired(19)
 
       def test_20_energy_is_not_tired():
-          assert is_tired(20) == False
+          assert not is_tired(20)
       ```
 
       **One idea per test.** Small tests with clear names tell you exactly what
@@ -120,8 +121,8 @@ quest:
     Two parts. **Do them in order!**
 
     **Part 1: test what you've got.** In **`tests/test_actions.py`**, write
-    tests for `feed`, `describe` and `is_tired`. Include the edges: `feed`
-    hitting the 100 limit, and `is_tired` at exactly 20.
+    tests for `feed`, `describe` and `is_tired`. Include the edge where `feed`
+    hits the 100 limit. **Bonus:** test `is_tired` at exactly 20 too.
 
     **Part 2: TDD a new move.** Your critter needs to sleep:
 
@@ -129,7 +130,9 @@ quest:
     > **never more than 100**. So `rest(50, 2)` → `70`, and `rest(95, 1)` → `100`.
 
     1. 🔴 Write tests for `rest` **first**, and run `pytest`. It goes red!
-    2. 🟢 Add `rest` to `actions.py`. Run `pytest` until it's green.
+    2. 🟢 Add `rest` to `actions.py`, **and** add `rest` to the
+       `from actions import ...` line at the top of your test file. Run `pytest`
+       until it's green.
     3. 🧹 Tidy up, and check it's still green.
 
     You need at least **5 tests** in total. Then `check`, and Grizzle the gnome

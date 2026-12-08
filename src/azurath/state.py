@@ -22,7 +22,8 @@ class PlayerState(BaseModel):
     room: str = "gatehouse"
     visited: list[str] = Field(default_factory=lambda: ["gatehouse"])
     completed: dict[str, datetime] = Field(default_factory=dict)
-    hints: dict[str, int] = Field(default_factory=dict)
+    hints: dict[str, int] = Field(default_factory=dict)  # how many hints seen, per room
+    hints_seen: dict[str, list[int]] = Field(default_factory=dict)  # which ones (0-based)
     pages: dict[str, int] = Field(default_factory=dict)
     # Every page the player has opened, per room (1-based), to know what's still unread.
     seen_pages: dict[str, list[int]] = Field(default_factory=dict)
@@ -41,6 +42,21 @@ class PlayerState(BaseModel):
         if page not in seen:
             seen.append(page)
             seen.sort()
+
+    def seen_hints(self, room_id: str) -> set[int]:
+        seen = set(self.hints_seen.get(room_id, []))
+        if not seen and self.hints.get(room_id):  # saves from before hints_seen existed
+            seen = set(range(self.hints[room_id]))
+        return seen
+
+    def see_hint(self, room_id: str, index: int) -> None:
+        seen = self.seen_hints(room_id) | {index}
+        self.hints_seen[room_id] = sorted(seen)
+        self.hints[room_id] = len(seen)
+
+    def pages_read(self, room_id: str, total: int) -> int:
+        """How many different pages of a room's tome have been read (not where you are)."""
+        return total - len(self.unread_pages(room_id, total))
 
     def unread_pages(self, room_id: str, total: int) -> list[int]:
         seen = set(self.seen_pages.get(room_id, []))

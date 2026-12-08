@@ -127,7 +127,7 @@ quest:
     .github/workflows/tests.yml: tests.yml
   hints:
     - "`scaffold` writes most of the file for you. Fill in the missing steps under `steps:`."
-    - "Each step starts with `- ` and lines up with the steps above it. A step uses either `uses:` (a ready-made step) or `run:` (a command)."
+    - "Each step starts with a dash and a space, like `- uses: ...`, and its dash lines up exactly under the dash of `- uses: actions/checkout@v4`. A step has either `uses:` (a ready-made step) or `run:` (a command), never both."
     - "The last two steps are `- uses: astral-sh/setup-uv@v6` and `- run: uv run python -m pytest`."
   solution:
     files:

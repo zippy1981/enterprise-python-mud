@@ -13,7 +13,7 @@ def test_feed_adds_the_snack():
 
 
 def test_low_energy_is_tired():
-    assert is_tired(10) == True
+    assert is_tired(10)
 
 
 # TODO: what about exactly 20 energy?

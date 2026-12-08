@@ -29,6 +29,9 @@ npc:
 pages:
   - title: Playing with strings
     body: |
+      Text in quotes is called a **string** (a string of letters). Strings have
+      their own tricks: you can join them, shout them, count them and repeat them.
+
       ```python
       first = "Pip"
       last = "Acornsworth"

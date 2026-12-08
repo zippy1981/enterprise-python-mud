@@ -129,8 +129,8 @@ quest:
     Reorganize your project **without changing what it does**:
 
     1. Make a **`critters/`** folder with an empty **`critters/__init__.py`**
-    2. Move your actions into it: `!mkdir critters` then
-       `!git mv actions.py critters/actions.py`
+       (`scaffold` makes both for you)
+    2. Move your actions into it: `!git mv actions.py critters/actions.py`
     3. Make **`critters/rules.py`** with `MAX_HEALTH = 100`, `MAX_ENERGY = 100`,
        `TIRED_BELOW = 20` and `REST_PER_HOUR = 10`. (Health and energy are both
        100 today, but they're different ideas, so they get different names!)
@@ -144,7 +144,7 @@ quest:
     critters/__init__.py: __init__.py
     critters/rules.py: rules.py
   hints:
-    - "Make the folder before moving: `!mkdir critters`, then `!git mv actions.py critters/actions.py`. (`scaffold` also creates the folder.)"
+    - "`scaffold` makes the `critters/` folder. Then move the file with `!git mv actions.py critters/actions.py` (git mv moves it AND tells git you moved it)."
     - "At the top of `critters/actions.py`: `from critters.rules import MAX_ENERGY, MAX_HEALTH, REST_PER_HOUR, TIRED_BELOW`"
     - "A docstring is the first line inside a function, in triple quotes: `\"\"\"Give the critter a snack.\"\"\"`"
     - "In the test file, change `from actions import ...` to `from critters.actions import ...`"

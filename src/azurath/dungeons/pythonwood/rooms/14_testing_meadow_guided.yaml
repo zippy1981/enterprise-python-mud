@@ -26,26 +26,27 @@ npc:
       "Seeing a test go red *on purpose* proves it can catch a mistake. A test that
       has never been red might not be testing anything at all!"
 pages:
-  - title: How a guided path works
+  - title: What's a test?
     body: |
-      In a **guided path** you don't write code from scratch. The practice file is
-      already full of code, but most of it is **switched off** with a `#` at the
-      start of the line. (Remember, Python skips anything after a `#`.)
+      A **test** is a tiny function that checks your code gives the right answer,
+      so you don't have to check it by hand every single time.
 
-      Each **STEP** has a few choices. Only **one** is right. Your job:
+      ```python
+      def test_double():              # a test's name starts with test_
+          assert double(21) == 42     # assert means "this MUST be true"
+      ```
 
-      1. `scaffold` to get the practice file, then `edit` it
-      2. read each STEP and decide which line is right
-      3. **uncomment** that line: delete the `#` **and the space after it**
-      4. `python` the file to see what it does, then `check`
+      * `assert` means "this must be True". If it isn't, the test **fails**.
+      * **pytest** is a program that finds every `test_...` function and runs
+        them all. Type `pytest` (or `pytest practice` for just the practice file).
+      * 🟢 **green** means every test passed. 🔴 **red** means one failed: read
+        the first red message, it says which test and why.
+      * A test file **imports** the functions it tests:
+        `from actions import feed` means "borrow `feed` from `actions.py`".
+        When you write a new function, add it to that line too!
 
-      > 💡 **The quick way to uncomment:** click on the line and press
-      > **Ctrl+/** (**Cmd+/** on a Mac). Press it again to comment the line back out.
-      > Select several lines first to do them all at once.
-
-      If you uncomment a wrong choice, Python will often tell you with an error.
-      That's fine! Comment it out again and try another. When you've finished, the
-      next room asks you to write the same kind of code yourself.
+      > 🔁 **Guided path reminder:** uncomment the right line in each STEP
+      > (Ctrl+/ or Cmd+/), run the tests with `pytest practice`, then `check`.
   - title: Step by step
     body: |
       Your practice file is **`practice/test_practice_pen.py`**. Do the STEPs

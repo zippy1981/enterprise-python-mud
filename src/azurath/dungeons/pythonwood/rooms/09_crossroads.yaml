@@ -38,6 +38,9 @@ npc:
 pages:
   - title: if, elif, else
     body: |
+      With `elif` ("else if") and `else`, an `if` can choose between more than
+      two paths:
+
       ```python
       energy = 45
       if energy < 20:
@@ -51,11 +54,13 @@ pages:
 
       * Python checks from the **top** and runs only the **first** block whose
         question is True.
-      * `else` has no question and no condition. It just ends with `:`.
+      * `else` doesn't ask a question. It just ends with `:`.
       * Every `if`, `elif` and `else` line ends with a **colon**, and the lines
         inside are pushed in by **4 spaces**.
   - title: Inside or after?
     body: |
+      Where a line starts changes when it runs:
+
       ```python
       if is_sleepy == True:
           print("Zzz...")

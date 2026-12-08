@@ -70,7 +70,7 @@ def test_auto_commit_can_be_disabled(make_player) -> None:
     assert "my message" in player.game.ws.git("log", "--oneline").stdout
 
 
-def test_reading_pages_advances_and_wraps(make_player) -> None:
+def test_reading_pages_advances_and_stops_at_the_end(make_player) -> None:
     player = make_player()
     pages = player.game.room.pages
     assert pages[0].title in player("read")
@@ -78,7 +78,9 @@ def test_reading_pages_advances_and_wraps(make_player) -> None:
     assert pages[0].title in player("read back")
     assert pages[3].title in player("read 4")
     assert "last page" in player("read 4")
-    assert pages[0].title in player("read")  # wraps around after the last page
+    out = player("read")  # after the last page it says so, rather than starting again
+    assert "That was the last page" in out and pages[0].title not in out
+    assert pages[0].title in player("read 1")
     assert "The tome has pages" in player("read 99")
 
 
@@ -109,11 +111,39 @@ def test_scaffold_then_check_fails_with_a_useful_report(make_player) -> None:
 def test_hints_are_revealed_one_at_a_time(make_player) -> None:
     player = make_player()
     hints = player.game.room.quest.hints
-    assert "Hint 1/" in player("hint")
-    assert "Hint 2/" in player("hint")
+    first = player("hint")
+    assert "Hint 1/" in first
+    second = player("hint")
+    assert "Hint 2/" in second and "Hint 1/" not in second  # only the new one
     for _ in hints:
         out = player("hint")
-    assert "Out of hints" in out
+    assert "That's every hint" in out
+    assert "Hint 1/" in player("hints")
+
+
+def test_hints_aim_at_the_step_the_last_check_failed(make_player) -> None:
+    player = make_player(dungeon="pythonwood")
+    game = player.game
+    room = next(
+        r
+        for r in game.dungeon.ordered()
+        if r.quest and len(r.quest.hints) >= 3 and any("STEP 5" in h for h in r.quest.hints)
+    )
+    game.state.visit(room.id)
+    from azurath.checks import Report
+
+    report = Report()
+    report.require(True, "STEP 1 is fine")
+    report.require(False, "every STEP has the right answer", "STEP 5: pick the right answer")
+    game.last_report, game.last_report_room = report, room.id
+    out = player("hint")
+    index = next(i for i, h in enumerate(room.quest.hints) if "STEP 5" in h)
+    assert f"Hint {index + 1}/" in out
+
+
+def test_shell_programs_without_bang_get_a_tip(make_player) -> None:
+    out = make_player()("uv add rich")
+    assert "!uv add rich" in out
 
 
 def test_solution_requires_confirmation_and_apply_backs_up(make_player) -> None:

@@ -47,8 +47,8 @@ npc:
       "You learned `if` at the Crossroads. It works inside a function too, so
       a recipe can decide what to hand back:
       ```python
-      def is_tired(energy):
-          if energy < 20:
+      def is_hungry(food):
+          if food < 10:
               return True
           else:
               return False

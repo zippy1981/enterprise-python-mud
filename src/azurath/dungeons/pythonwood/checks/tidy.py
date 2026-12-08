@@ -43,11 +43,29 @@ def name_problems(names: list[str]) -> list[str]:
 
 
 def missing_docstrings(tree: ast.Module, rel: str) -> list[str]:
-    return [
-        f"`{fn.name}()` in {rel} (line {fn.lineno}) has no docstring"
-        for fn in functions(tree)
-        if not ast.get_docstring(fn)
-    ]
+    problems = []
+    for fn in functions(tree):
+        if ast.get_docstring(fn):
+            continue
+        late = next(
+            (
+                n
+                for n in fn.body[1:]
+                if isinstance(n, ast.Expr)
+                and isinstance(n.value, ast.Constant)
+                and isinstance(n.value.value, str)
+            ),
+            None,
+        )
+        if late is not None:
+            problems.append(
+                f"`{fn.name}()` in {rel} has a note on line {late.lineno}, but a docstring only "
+                "counts as the very FIRST line under `def`. Move it up, so it sits right "
+                f"under the `def` line (line {fn.lineno})."
+            )
+        else:
+            problems.append(f"`{fn.name}()` in {rel} (line {fn.lineno}) has no docstring")
+    return problems
 
 
 def long_functions(tree: ast.Module, rel: str, limit: int = 25) -> list[str]:
@@ -176,9 +194,184 @@ def bool_shortcut_problems(tree: ast.Module, rel: str) -> list[str]:
                     and isinstance(right, ast.Constant)
                     and type(right.value) is bool
                 ):
+                    name = ast.unparse(node.left)
+                    short = name if right.value is True else f"not {name}"
                     problems.append(
-                        f"{rel} line {node.lineno} compares with `{right.value}`. "
-                        "`if is_sleepy:` already means 'if it's True' "
-                        "(and `if not is_sleepy:` means 'if it's False')"
+                        f"{rel} line {node.lineno}: `{ast.unparse(node)}` asks the same question "
+                        f"twice. `{name}` is already True or False, so just write `{short}`"
                     )
     return problems
+
+
+SYNTAX_HELP = [
+    (
+        "unterminated string literal",
+        'A quote is missing its partner: every `"` needs a closing `"`.',
+    ),
+    ("unterminated triple-quoted", 'A `"""` is missing its closing `"""`.'),
+    (
+        "was never closed",
+        "A bracket is missing its partner: every `(` needs a `)`, every `[` a `]`.",
+    ),
+    ("unmatched ')'", "There's a `)` with no `(` to match it."),
+    ("expected ':'", "This line needs a colon `:` at the end (after `if`, `else`, `def`, `for`…)."),
+    (
+        "Maybe you meant '==' or ':=' instead of '='",
+        'One `=` stores a value. To ASK "is it equal?" use two: `==`.',
+    ),
+    ("invalid decimal literal", "A name can't start with a number (`2nd_place` → `second_place`)."),
+    ("unexpected indent", "This line is pushed in, but nothing above it asks for that."),
+    (
+        "invalid syntax. Perhaps you forgot a comma?",
+        'Words that Python should print need quotes around them: `print("Hello")`.',
+    ),
+    ("unindent does not match", "This line's spaces don't line up with the lines above it."),
+    ("expected an indented block", "The line after one ending in `:` must be pushed in 4 spaces."),
+]
+
+
+def explain_syntax(detail: str) -> str:
+    """Add a plain-English line to a SyntaxError message, for the clues it recognises."""
+    for clue, help_text in SYNTAX_HELP:
+        if clue in detail:
+            return f"{detail}\n{help_text}"
+    return detail
+
+
+def braces_without_f(tree: ast.Module) -> list[str]:
+    """Plain strings with `{name}` in them: the player forgot the `f` of an f-string."""
+    inside = {
+        id(v) for node in ast.walk(tree) if isinstance(node, ast.JoinedStr) for v in ast.walk(node)
+    }
+    found = []
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in inside
+            and re.search(r"\{[A-Za-z_]\w*\}", node.value)
+        ):
+            found.append(
+                f"line {node.lineno}: {node.value!r} has {{ }} but no `f` in front of the quote, "
+                "so Python prints the braces as they are. Put `f` before the first quote."
+            )
+    return found
+
+
+def returns_only_inside_if(tree: ast.Module) -> list[str]:
+    """Functions whose only `return`s sit inside an `if`, so they sometimes return None."""
+    problems = []
+    for fn in functions(tree):
+        top = [n for n in fn.body if isinstance(n, ast.Return)]
+        nested = [
+            n
+            for stmt in fn.body
+            if isinstance(stmt, ast.If)
+            for n in ast.walk(stmt)
+            if isinstance(n, ast.Return)
+        ]
+        has_else = any(isinstance(s, ast.If) and s.orelse for s in fn.body)
+        if not nested and not top and not any(isinstance(n, ast.Return) for n in ast.walk(fn)):
+            problems.append(
+                f"`{fn.name}()` has no `return` at all, so it hands back nothing (`None`). "
+                "Use `return` to hand the answer back (not `print`)"
+            )
+            continue
+        if nested and not top and not has_else:
+            line = nested[-1].lineno
+            problems.append(
+                f"`{fn.name}()`: your `return` on line {line} is pushed in under the `if`, so it "
+                "only runs when the `if` is True. The rest of the time the function hands back "
+                "nothing (`None`). Move the `return` back out to 4 spaces, below the `if`"
+            )
+    return problems
+
+
+def tests_missing_prefix(tree: ast.Module, rel: str) -> list[str]:
+    """Functions in a test file that look like tests (they assert) but that pytest skips."""
+    return [
+        f"`{node.name}()` in {rel} (line {node.lineno}) has an `assert` but its name doesn't "
+        f"start with `test_`, so pytest skips it. Rename it `test_{node.name}`"
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and not node.name.startswith("test")
+        and any(isinstance(n, ast.Assert) for n in ast.walk(node))
+    ]
+
+
+def calls_in_tests(tree: ast.Module) -> set[str]:
+    """Names called inside `test_...` functions (calls elsewhere don't test anything)."""
+    names = set()
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test"):
+            for call in ast.walk(node):
+                if isinstance(call, ast.Call):
+                    func = call.func
+                    if isinstance(func, ast.Name):
+                        names.add(func.id)
+                    elif isinstance(func, ast.Attribute):
+                        names.add(func.attr)
+    return names
+
+
+def loop_variables_never_update(tree: ast.Module) -> list[str]:
+    """`while x_health > 0:` loops whose body sets `x_health` from scratch every time round."""
+    problems = []
+    for loop in (n for n in ast.walk(tree) if isinstance(n, ast.While)):
+        watched = {n.id for n in ast.walk(loop.test) if isinstance(n, ast.Name)}
+        for node in ast.walk(loop):
+            if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+                continue
+            target = node.targets[0]
+            if not isinstance(target, ast.Name) or target.id not in watched:
+                continue
+            used = {n.id for n in ast.walk(node.value) if isinstance(n, ast.Name)}
+            if target.id not in used:
+                problems.append(
+                    f"line {node.lineno}: `{ast.unparse(node)}` starts again from scratch each "
+                    f"time round: the right-hand side never mentions `{target.id}`, so it gets "
+                    f"the same number every time and the loop never ends. Work the new value "
+                    f"out from the old one, like `{target.id} = hit({target.id}, ...)`."
+                )
+    return problems
+
+
+def returns_inside_loop(tree: ast.Module) -> list[str]:
+    """A `return` in a loop's body (with nothing after the loop): it ends on the first go."""
+    problems = []
+    for fn in functions(tree):
+        for i, stmt in enumerate(fn.body):
+            if not isinstance(stmt, ast.For | ast.While):
+                continue
+            later_return = any(isinstance(n, ast.Return) for n in fn.body[i + 1 :])
+            direct = [n for n in stmt.body if isinstance(n, ast.Return)]
+            if direct and not later_return:
+                problems.append(
+                    f"`{fn.name}()`: the `return` on line {direct[0].lineno} is inside the loop, "
+                    "so the function stops on the very first go round. Move it out to line up "
+                    "with the `for`, so it runs after the loop has finished"
+                )
+    return problems
+
+
+RUNTIME_HELP = [
+    (
+        "unsupported operand type(s)",
+        "One side is text (it has quotes) and the other is a number. Numbers don't have "
+        'quotes: `health = 50`, not `health = "50"`.',
+    ),
+    ("can only concatenate str", "You can't + text and a number. Use an f-string instead."),
+    (
+        "NameError",
+        "A NameError means Python doesn't know that name. Check spelling and capitals, "
+        "and words that are text need quotes around them.",
+    ),
+]
+
+
+def explain_runtime(detail: str) -> str:
+    """Add a plain-English line to an error a program stopped with."""
+    for clue, help_text in RUNTIME_HELP:
+        if clue in detail:
+            return f"{detail}\n{help_text}"
+    return detail

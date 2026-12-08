@@ -13,9 +13,11 @@ import sys
 
 import yaml
 
-from azurath.checks import Report, calls, checks_for, has_main_guard
+from azurath import yamlstrict
+from azurath.checks import Report, checks_for, has_main_guard
 from azurath.checks.pyproject import dev_deps, load_pyproject, runtime_deps
 from azurath.checks.testing import mutation_survives, run_pytest, stub_out, test_functions
+from azurath.content import load_dungeon
 from azurath.dungeons.pythonwood.checks import tidy
 from azurath.workspace import Workspace
 
@@ -47,6 +49,7 @@ def _stub_gnomes(ws: Workspace, r: Report, test_file: str, module: str, names: l
 
 
 def _enough_tests(r: Report, tree: ast.Module, rel: str, minimum: int) -> None:
+    _no_problems(r, tidy.tests_missing_prefix(tree, rel), "every test's name starts with `test_`")
     found = test_functions(tree)
     r.require(
         len(found) >= minimum,
@@ -60,12 +63,12 @@ def _enough_tests(r: Report, tree: ast.Module, rel: str, minimum: int) -> None:
 
 @check("trailhead")
 def trailhead(ws: Workspace, r: Report) -> None:
-    if r.python_file(ws, "hello.py") is None:
+    if python_file(ws, r, "hello.py") is None:
         return
     run = ws.run_python("hello.py")
     printed = run.stdout.strip()
     detail = (
-        run.tail()
+        tidy.explain_runtime(run.tail())
         if not run.ok
         else f"it printed {printed!r}. Check the spelling, capitals and punctuation!"
     )
@@ -75,9 +78,13 @@ def trailhead(ws: Workspace, r: Report) -> None:
         detail if printed or not run.ok else "it printed nothing. Did you use print()?",
     )
     source = ws.read("hello.py") or ""
+    starter = set(
+        load_dungeon("pythonwood").room_text("trailhead", "scaffold", "hello.py").splitlines()
+    )
     r.suggest(
-        any(line.strip().startswith("#") for line in source.splitlines()),
-        "you left a `#` comment explaining your program",
+        any("#" in line and line not in starter for line in source.splitlines()),
+        "you left a `#` comment of your own, explaining your program",
+        "Add a line starting with `#` (or a `#` at the end of a line) saying what it does.",
     )
 
 
@@ -103,6 +110,12 @@ if type(health) is int:
     expect(1 <= health <= 95, f"`health` should start between 6 and 100 (so it's 1 to 95 after the bonk), but it ends at {health}")
 expect(type(speed) is int and speed >= 0, f"`speed` should be a whole number, 0 or more, but it's {speed!r}")
 expect(type(sleepy) is bool, f"`is_sleepy` should be True or False (capital letters, no quotes), but it's {sleepy!r}")
+"""
+
+SENTENCE_PROBE = (
+    CRITTER_PROBE.split("name, species =")[0]
+    + """
+name, health = value("critter_name"), value("health")
 expect(printed.strip(), "critter.py should print a sentence about your critter")
 lines = printed.strip().splitlines()
 if lines and isinstance(name, str):
@@ -112,26 +125,33 @@ if lines and isinstance(name, str):
         expect(str(health + 5) in lines[0], f"the first sentence should show the starting health ({health + 5}). It printed: {lines[0]!r}")
         expect(str(health) in lines[-1], f"the second sentence should show the health after the bonk ({health}). It printed: {lines[-1]!r}")
 """
+)
 
 
 @check("variable_grove")
 def variable_grove(ws: Workspace, r: Report) -> None:
-    tree = r.python_file(ws, "critter.py")
+    tree = python_file(ws, r, "critter.py")
     if tree is None:
         return
     run = ws.run_python("critter.py")
-    if not r.require(run.ok, "`python critter.py` runs without errors", run.tail(8)):
+    if not r.require(
+        run.ok, "`python critter.py` runs without errors", tidy.explain_runtime(run.tail(8))
+    ):
         return
     r.probe(ws.probe(CRITTER_PROBE), "your critter's variables hold the right kinds of values")
+    r.probe(ws.probe(SENTENCE_PROBE), "your sentence shows the critter's name and health")
+    has_fstring = any(isinstance(n, ast.JoinedStr) for n in ast.walk(tree))
     r.require(
-        any(isinstance(n, ast.JoinedStr) for n in ast.walk(tree)),
+        has_fstring,
         'you used an f-string (`f"...{critter_name}..."`) for the sentence',
+        "\n".join(tidy.braces_without_f(tree)) or 'Put `f` just before the quote: `f"..."`',
     )
-    _no_problems(
-        r,
-        tidy.values_in_fstring_braces(tree),
-        "your f-string has variable NAMES in its { }, not values",
-    )
+    if has_fstring:
+        _no_problems(
+            r,
+            tidy.values_in_fstring_braces(tree),
+            "your f-string has variable NAMES in its { }, not values",
+        )
     bonks = [
         n
         for n in ast.walk(tree)
@@ -167,21 +187,34 @@ cases = [
     (69, False, "I'm doing OK."), (70, False, "I feel GREAT!"), (100, False, "I feel GREAT!"),
     (10, True, "Zzz..."), (90, True, "Zzz..."),
 ]
+wrong = []
 for health, is_sleepy, want in cases:
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         exec(code, {"health": health, "is_sleepy": is_sleepy, "__name__": "__main__"})
     got = out.getvalue().strip().splitlines()
-    expect(
-        got == [want, "Mood check done!"],
-        f"with health = {health} and is_sleepy = {is_sleepy}, mood.py should print "
-        f"{want!r} and then 'Mood check done!', but it printed {got!r}",
-    )
+    if got != [want, "Mood check done!"]:
+        wrong.append((health, is_sleepy, want, got))
+done_missing = [w for w in wrong if "Mood check done!" not in w[3]]
+if wrong and len(done_missing) == len(wrong) and len(done_missing) < len(cases):
+    expect(False, "'Mood check done!' only prints some of the time. It's pushed in under one "
+                  "of the blocks; move it back to the left edge, after the whole if, so it "
+                  "always runs.")
+else:
+    for health, is_sleepy, want, got in wrong[:2]:
+        shown = " / ".join(got) or "nothing"
+        expect(False, f"With health = {health} and is_sleepy = {is_sleepy}, mood.py should "
+                      f"print: {want} / Mood check done!   But it printed: {shown}")
+    if len(wrong) > 2:
+        expect(False, f"...and {len(wrong) - 2} more like that. Fix these first.")
 """
 
 
 def indented_well(ws: Workspace, r: Report, rel: str) -> bool:
     """Every block is pushed in by exactly 4 spaces (the Pythonwood's ruler)."""
+    source = ws.read(rel) or ""
+    if not any(line.rstrip().endswith(":") for line in source.splitlines()):
+        return True  # no blocks yet (before the Crossroads), so nothing to measure
     return _no_problems(
         r,
         tidy.indentation_problems(ws.read(rel) or "", rel),
@@ -190,13 +223,29 @@ def indented_well(ws: Workspace, r: Report, rel: str) -> bool:
     )
 
 
+def _error_line(source: str, detail: str) -> str:
+    """The source line a SyntaxError message points at ("... line 14: ...")."""
+    import re
+
+    match = re.search(r"line (\d+)", detail)
+    lines = source.splitlines()
+    if match and 0 < int(match.group(1)) <= len(lines):
+        return lines[int(match.group(1)) - 1]
+    return ""
+
+
 def python_file(ws: Workspace, r: Report, rel: str) -> ast.Module | None:
     """Like ``r.python_file``, with help for indentation errors and the 4-space rule."""
     if not r.file(ws, rel):
         return None
     tree, error = ws.parse(rel)
     if tree is None:
-        detail = error or ""
+        detail = tidy.explain_syntax(error or "")
+        bad_line = _error_line(ws.read(rel) or "", detail)
+        if "assert" in bad_line and "==" not in bad_line and "=" in bad_line:
+            detail += "\n`assert` compares, so it needs two equals signs: `==`. One `=` stores."
+        elif "print(" in bad_line and '"' not in bad_line and "'" not in bad_line:
+            detail += '\nWords that Python should print need quotes around them: `print("Hello")`.'
         if "indent" in detail:
             detail += (
                 "\nThat's an indentation mistake. Count the spaces at the start of that "
@@ -251,7 +300,8 @@ def call(fn, *args):
         result = getattr(mod, fn)(*args)
     expect(out.getvalue() == "", f"`{{fn}}` printed something. Functions here should return their answer, not print it")
     if result is None:
-        expect(False, f"`{{fn}}{{args}}` returned nothing (None). Did you forget `return`, or print instead?")
+        shown = fn + "(" + ", ".join(map(repr, args)) + ")"
+        expect(False, f"`{{shown}}` returned nothing (`None` means 'no answer'). Is there a `return` that always runs? Did you `print` instead?")
     return result
 
 cases = [
@@ -260,12 +310,16 @@ cases = [
     ("is_tired", (10,), True), ("is_tired", (19,), True), ("is_tired", (20,), False), ("is_tired", (75,), False),
 ]
 cases += {extra}
+failed = set()  # one message per function is plenty
 for fn, args, want in cases:
-    if not callable(getattr(mod, fn, None)):
+    if not callable(getattr(mod, fn, None)) or fn in failed:
         continue
     got = call(fn, *args)
-    if got is not None:
-        expect(got == want, f"`{{fn}}{{args}}` returned {{got!r}}, but it should be {{want!r}}")
+    shown = fn + "(" + ", ".join(map(repr, args)) + ")"
+    if got is None:
+        failed.add(fn)
+    elif not expect(got == want, f"`{{shown}}` returned {{got!r}}, but it should be {{want!r}}"):
+        failed.add(fn)
 """
 
 REST_CASES = (
@@ -283,6 +337,11 @@ def function_falls(ws: Workspace, r: Report) -> None:
     tree = python_file(ws, r, "actions.py")
     if tree is None:
         return
+    _no_problems(
+        r,
+        tidy.returns_only_inside_if(tree),
+        "every function always reaches a `return`",
+    )
     r.probe(
         ws.probe(actions_probe("actions", with_rest=False)),
         "`feed`, `describe` and `is_tired` return the right answers",
@@ -356,22 +415,49 @@ def testing_meadow(ws: Workspace, r: Report) -> None:
         tidy.bool_shortcut_problems(actions, "actions.py"),
         "`actions.py` still takes the True/False shortcut",
     )
-    r.probe(
-        ws.probe(actions_probe("actions", with_rest=True)),
-        "`rest` (and the other actions) return the right answers",
+    _no_problems(
+        r, tidy.returns_only_inside_if(actions), "every function always reaches a `return`"
     )
+    has_rest = "rest" in {fn.name for fn in tidy.functions(actions)}
+    if has_rest:
+        r.probe(
+            ws.probe(actions_probe("actions", with_rest=True)),
+            "`rest` (and the other actions) return the right answers",
+        )
+    else:
+        r.probe(
+            ws.probe(actions_probe("actions", with_rest=False)),
+            "`feed`, `describe` and `is_tired` still return the right answers",
+        )
     rel = "tests/test_actions.py"
     tree = python_file(ws, r, rel)
     if tree is None:
         return
     _enough_tests(r, tree, rel, 5)
-    called = {c.split(".")[-1] for c in calls(tree)}  # real calls, not words in comments
+    called = tidy.calls_in_tests(tree)  # calls inside test_ functions, not elsewhere
     untested = [name for name in ("feed", "describe", "is_tired", "rest") if name not in called]
+    part1 = [n for n in untested if n != "rest"]
+    if part1:  # Part 1 first, as the quest says; Part 2 (rest) comes after
+        r.require(
+            False,
+            "Part 1: there are tests for `feed`, `describe` and `is_tired`",
+            "no tests call: " + ", ".join(part1),
+        )
+        return
+    r.require(True, "Part 1: there are tests for `feed`, `describe` and `is_tired`")
     r.require(
         not untested,
-        "there are tests for `feed`, `describe`, `is_tired` and `rest`",
-        "no tests call: " + ", ".join(untested),
+        "Part 2: there are tests for `rest` (written first: red, then green)",
+        "Write tests that call `rest`, then add `rest` to actions.py.",
     )
+    if not has_rest:
+        r.require(
+            False,
+            "Part 2: `actions.py` has a `rest` function",
+            "Your rest tests should be "
+            "red now. Add `rest` to actions.py (and to your test file's import line).",
+        )
+        return
     if not run_pytest(ws, r, rel, "all your tests are GREEN"):
         return
     _stub_gnomes(ws, r, rel, "actions.py", ["feed", "describe", "is_tired", "rest"])
@@ -520,6 +606,14 @@ def backpack_burrow(ws: Workspace, r: Report) -> None:
             "`fun.py` imports a package you borrowed",
             "Add `import cowsay` (or your package) at the top.",
         )
+        capitals = sorted(name for name in outside if name != name.lower())
+        if capitals:
+            r.require(
+                False,
+                "the import's spelling matches the package",
+                f"`import {capitals[0]}`: Python cares about capital letters, and package names "
+                f"are almost always lowercase. Try `import {capitals[0].lower()}`.",
+            )
         run = ws.run([str(venv), "fun.py"])
         r.require(
             run.ok and run.stdout.strip(),
@@ -561,7 +655,14 @@ for fn, arg, want in cases:
     func = getattr(team_mod, fn, None)
     if not expect(callable(func), f"there's no function called `{fn}` in critters/team.py"):
         continue
-    got = func(arg)
+    try:
+        got = func(arg)
+    except Exception as exc:
+        tip = ""
+        if isinstance(exc, IndexError) and arg == []:
+            tip = " An empty list has no item 0, so `team[0]` fails. Handle the empty team first."
+        expect(False, f"`{fn}({arg!r})` crashed: {type(exc).__name__}: {exc}.{tip}")
+        continue
     expect(got == want, f"`{fn}` gave {got!r} for {arg!r}, but it should be {want!r}")
 expect(TEAM == original, "one of your functions changed the team it was given. Don't modify the list!")
 """
@@ -573,6 +674,7 @@ def looping_lagoon(ws: Workspace, r: Report) -> None:
     tree = python_file(ws, r, rel)
     if tree is None:
         return
+    _no_problems(r, tidy.returns_inside_loop(tree), "every loop finishes before its `return`")
     r.probe(
         ws.probe(TEAM_PROBE), "`total_health`, `strongest` and `roll_call` give the right answers"
     )
@@ -610,6 +712,38 @@ def looping_lagoon(ws: Workspace, r: Report) -> None:
 # --- 9. Robot Tower -------------------------------------------------------------------
 
 
+def explain_yaml(error: yaml.YAMLError | None, raw: str) -> str:
+    """Plain words first for the YAML mistakes kids make, then the parser's own message."""
+    mark = getattr(error, "problem_mark", None)
+    where = f"Line {mark.line + 1}: " if mark is not None else ""
+    if "duplicate key" in raw:  # (the YAML reader's own words are too cryptic to show)
+        key = raw.split("duplicate key", 1)[1].split()[0]
+        friendly = (
+            f"{where}two {key} lines ended up in the same step, so the second one would "
+            "quietly replace the first. Each step starts with its own `- `, like "
+            "`- uses: ...` or `- run: ...`."
+        )
+    elif any(
+        clue in raw
+        for clue in (
+            "expected <block end>",
+            "mapping values are not allowed",
+            "found '?'",
+            "did not find expected",
+        )
+    ):
+        friendly = (
+            f"{where}the spaces at the start of a line don't line up. Every step's `- ` must "
+            "start in the same column as the `- uses: actions/checkout@v4` line, and a step's "
+            "other lines (like `with:`) line up under the word after its `- `."
+        )
+    elif "\t" in raw or "tab" in raw:
+        friendly = f"{where}YAML only allows spaces at the start of a line, never tabs."
+    else:
+        friendly = f"{where}check the spaces at the start of each line (spaces, not tabs)."
+    return friendly
+
+
 def _workflow(ws: Workspace) -> str | None:
     for rel in (".github/workflows/tests.yml", ".github/workflows/tests.yaml"):
         if ws.exists(rel):
@@ -624,11 +758,10 @@ def robot_tower(ws: Workspace, r: Report) -> None:
     if not r.require(rel is not None, "`.github/workflows/tests.yml` exists", "Try `scaffold`."):
         return
     try:
-        workflow = yaml.safe_load(ws.read(rel) or "")
-    except yaml.YAMLError as exc:
-        r.require(
-            False, f"`{rel}` is valid YAML", f"Check your indentation (spaces, not tabs).\n{exc}"
-        )
+        workflow = yamlstrict.load(ws.read(rel) or "", source=rel)
+    except yamlstrict.StrictYAMLError as exc:
+        cause = exc.__cause__ if isinstance(exc.__cause__, yaml.YAMLError) else None
+        r.require(False, f"`{rel}` is valid YAML", explain_yaml(cause, str(exc)))
         return
     if not r.require(isinstance(workflow, dict), f"`{rel}` is valid YAML"):
         return
@@ -642,6 +775,13 @@ def robot_tower(ws: Workspace, r: Report) -> None:
         any("ubuntu" in str(j.get("runs-on", "")) for j in jobs), "a job `runs-on: ubuntu-latest`"
     )
     steps = [s for j in jobs for s in (j.get("steps") or []) if isinstance(s, dict)]
+    both = [s for s in steps if "uses" in s and "run" in s]
+    r.require(
+        not both,
+        "each step does one thing (`uses:` or `run:`, not both)",
+        "A step has both `uses:` and `run:`, which GitHub refuses. Give the `run:` its own "
+        "step: start it on a new line with `- ` (lined up with the other steps' dashes).",
+    )
     uses = [str(s.get("uses", "")) for s in steps]
     runs = [str(s.get("run", "")) for s in steps]
     r.require(
@@ -709,12 +849,20 @@ def critter_arena(ws: Workspace, r: Report) -> None:
     tree = python_file(ws, r, rel)
     if tree is None:
         return
+    _no_problems(r, tidy.returns_inside_loop(tree), "every loop finishes before its `return`")
     result = ws.probe(BATTLE_PROBE, timeout=20)
-    if result.crashed and "timed out" in result.output:
+    if result.crashed and "without finishing" in result.output:
+        stuck = tidy.loop_variables_never_update(tree)
+        if stuck:
+            r.require(False, "the battle finishes", "\n".join(stuck))
+            return
         r.require(
             False,
             "the battle finishes",
-            "`winner` never stopped. Is there a while loop that can run forever?",
+            "`winner` never stopped. Is there a `while` loop that can run forever? Check that "
+            "the health it tests really goes down each time round: keep it in variables and "
+            "change those (a helper like `hit(health, power)` helps), because attacking "
+            "critters that never change gives the same answer forever.",
         )
     else:
         r.probe(result, "`attack` and `winner` follow the battle rules")

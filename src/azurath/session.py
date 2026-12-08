@@ -40,7 +40,7 @@ from azurath.checks import Report
 from azurath.content import Dungeon, Room, load_dungeon
 from azurath.game import QUIT, Game
 from azurath.settings import AzurathSettings
-from azurath.workspace import Workspace
+from azurath.workspace import Workspace, stopped_message
 
 PROTOCOL_VERSION = 1
 
@@ -181,24 +181,29 @@ class CapturingWorkspace(Workspace):
         self.console = console
 
     def interactive(self, argv: list[str], timeout: float | None = None) -> int:
+        limit = timeout or 120
         try:
-            code, output, stopped = run_captured(argv, self.root, self.env(), timeout or TIMEOUT)
+            code, output, stopped = run_captured(argv, self.root, self.env(), limit)
         except FileNotFoundError:
             return 127
-        if output.endswith("\n"):
-            output = output[:-1]
-        if output:
-            # soft_wrap: keep the program's own line breaks (long lines, `git diff`, code).
-            self.console.print(Text(output), soft_wrap=True)
-        if stopped:
+        if output.strip():
+            self._show(output)  # if it was stopped: what it printed before, e.g. the last test
+        elif code == 0 and not stopped:
             self.console.print(
-                Text(
-                    f"(stopped after {int(timeout or TIMEOUT)} seconds, with everything it "
-                    "started. Programs that keep running, like servers, need a real terminal.)",
-                    style="yellow",
-                )
+                Text("✔ done (it printed nothing, which means it worked)", style="green")
             )
+        if stopped:
+            self.console.print(Text(stopped_message(limit), style="yellow"))
         return code
+
+    def _show(self, output: str) -> None:
+        lines = output.rstrip("\n").splitlines()
+        if len(lines) > 60:  # e.g. 700 lines of `rm '.venv/...'`: show the ends
+            hidden = len(lines) - 30
+            lines = [*lines[:20], f"… ({hidden} more lines) …", *lines[-10:]]
+        if lines:
+            # soft_wrap: keep the program's own line breaks (long lines, `git diff`, code).
+            self.console.print(Text("\n".join(lines)), soft_wrap=True)
 
 
 @dataclass
@@ -250,6 +255,7 @@ class Snapshot:
     quest: str | None
     quest_brief: str | None
     quest_done: bool
+    scaffold: list[str]  # the quest's starter files (empty: nothing to scaffold)
     exits: list[Exit]
     map: list[MapRoom]
     inventory: list[str]
@@ -290,6 +296,7 @@ class Session:
         width: int = 100,
         answers: Iterable[str] = (),
         open_file: Callable[[Path, str], bool] | None = None,
+        ask: Callable[[str], str] | None = None,
     ) -> None:
         settings = settings or AzurathSettings()
         self.buffer = io.StringIO()
@@ -307,6 +314,9 @@ class Session:
         # so a front end can say yes to one question without guessing the order.
         self.answers_for: dict[str, str] = {}
         self.prompts: list[str] = []
+        # Asks the player a question the game has mid-command (a front end shows a dialog).
+        # Without it, scripted answers are used, then each question's default.
+        self.ask = ask
         self.game = Game(
             settings,
             console=self.console,
@@ -314,6 +324,9 @@ class Session:
             dungeon=dungeon or _saved_or_default_dungeon(settings),
         )
         self.game.ws = CapturingWorkspace(self.game.ws.root, self.console)
+        # Rich's "The runes examine your code…" spinner can't spin in a captured log; it
+        # would only leave a stray line behind.
+        self.console.status = lambda *args, **kwargs: contextlib.nullcontext()  # type: ignore[method-assign]
         self._opened: list[str] = []
         self._open_file = open_file
         self.game.open_file = self._opening
@@ -327,13 +340,35 @@ class Session:
     def _answer(self, prompt: str) -> str:
         """Questions the game asks mid-command. Unanswered ones take their default."""
         self.prompts.append(prompt)
-        plain = Text.from_markup(prompt).plain.strip()
+        question = Text.from_markup(prompt, end="")
+        plain = question.plain.strip()
         keyed = next((a for q, a in self.answers_for.items() if plain.startswith(q)), None)
-        if keyed is None:
-            keyed = self.answers.popleft() if self.answers else ""
-        answer = keyed
-        self.console.print(Text.from_markup(prompt, end="") + Text(answer))
+        if keyed is not None:
+            answer = keyed
+        elif self.answers:
+            answer = self.answers.popleft()
+        elif self.ask is not None:
+            answer = self.ask(plain)
+        else:
+            answer = ""
+        self.console.print(question + Text(answer))
         return answer
+
+    def _short_paths(self, text: str) -> str:
+        """Show paths in the project as `critter.py`, not /home/…/critter-quest/critter.py."""
+        root = str(self.game.ws.root)
+        for prefix in (root + os.sep, root + "/", root):
+            text = text.replace(prefix, "")
+        return text
+
+    def take_output(self) -> str:
+        """The output so far of the command that's running (ANSI), so it can be shown
+        before a question. The command's Result then holds only what comes after."""
+        ansi = self.buffer.getvalue()
+        self.console.export_text(clear=True)
+        self.buffer.seek(0)
+        self.buffer.truncate()
+        return self._short_paths(ansi)
 
     def _opening(self, path: Path, rel: str) -> bool:
         self._opened.append(rel)
@@ -348,7 +383,8 @@ class Session:
         self.buffer.seek(0)
         self.buffer.truncate()
         opened, self._opened = self._opened, []
-        return Result(command, text, ansi, html, opened, quit)
+        short = self._short_paths
+        return Result(command, short(text), short(ansi), short(html), opened, quit)
 
     def start(
         self, answers: Iterable[str] = (), answers_for: dict[str, str] | None = None
@@ -396,6 +432,7 @@ class Session:
         if isinstance(result, Report):
             self.last_report = result
             self.last_report_room = self.game.room.id
+            self._remember_check(result)
         if result is QUIT:
             self.quit = True
         return self._collect(line, quit=result is QUIT)
@@ -413,6 +450,45 @@ class Session:
     def _forget_answers(self) -> None:
         self.answers.clear()
         self.answers_for.clear()
+
+    # --- the last check, per room, kept between sessions ------------------------------
+
+    def _checks_file(self) -> Path:
+        return self.game.ws.root / ".azurath" / "last_checks.json"
+
+    def _remember_check(self, report: Report) -> None:
+        path = self._checks_file()
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        except (OSError, ValueError):
+            saved = {}
+        saved[self.game.room.id] = {
+            "passed": report.passed,
+            "items": [
+                {
+                    "description": c.description,
+                    "ok": c.ok,
+                    "optional": c.optional,
+                    "detail": c.detail and self._short_paths(c.detail),
+                }
+                for c in report.items
+            ],
+        }
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(saved), encoding="utf-8")
+        except OSError:
+            pass  # remembering the checklist is a nicety
+
+    def _last_check(self, room_id: str) -> tuple[list[Criterion] | None, bool | None]:
+        path = self._checks_file()
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8")).get(room_id)
+        except (OSError, ValueError):
+            saved = None
+        if not saved:
+            return None, None
+        return [Criterion(**item) for item in saved["items"]], saved["passed"]
 
     # --- state -------------------------------------------------------------------------
 
@@ -449,7 +525,7 @@ class Session:
             )
             for direction, target in room.exits.items()
         ]
-        report = self.last_report if self.last_report_room == room.id else None
+        last_check, check_passed = self._last_check(room.id)
         return Snapshot(
             protocol=PROTOCOL_VERSION,
             dungeon=dungeon.id,
@@ -463,20 +539,17 @@ class Session:
             description=room.description,
             npc=room.npc.name if room.npc else None,
             pages=[page.title for page in room.pages],
-            pages_read=len(room.pages) - len(state.unread_pages(room.id, len(room.pages))),
+            pages_read=state.pages_read(room.id, len(room.pages)),
             quest=room.quest.title if room.quest else None,
             quest_brief=room.quest.brief if room.quest else None,
             quest_done=game.quest_done(room),
+            scaffold=list(room.quest.scaffold) if room.quest else [],
             exits=exits,
             map=rooms,
             inventory=list(state.inventory),
             workspace=str(game.ws.root),
-            last_check=(
-                [Criterion(c.description, c.ok, c.optional, c.detail) for c in report.items]
-                if report
-                else None
-            ),
-            check_passed=report.passed if report else None,
+            last_check=last_check,
+            check_passed=check_passed,
         )
 
     def check(self) -> tuple[Result, Report | None]:

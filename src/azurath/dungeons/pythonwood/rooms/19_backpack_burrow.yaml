@@ -184,8 +184,8 @@ quest:
       name: Barnaby's Backpack
       aliases: [backpack]
       text: |
-        **package** = code someone else wrote (like a Scratch extension), from **PyPI**
-        **virtual environment** (`.venv`) = your project's own backpack of packages
+        * **package** = code someone else wrote (like a Scratch extension), from **PyPI**
+        * **virtual environment** (`.venv`) = your project's own backpack of packages
 
         ```
         uv init --bare --no-workspace   # start the packing list (pyproject.toml)

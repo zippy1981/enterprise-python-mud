@@ -117,7 +117,8 @@ def test_fork_off_we_go_inside_the_if_fails(ws: Workspace) -> None:
             '# print("Off we go!")\n    print("Off we go!")',
         ),
     )
-    assert any("Off we go!" in f for f in failures("crossroads_guided", ws))
+    found = failures("crossroads_guided", ws)
+    assert any("STEP 2" in f for f in found), found
 
 
 def test_fork_two_space_choice_is_an_indentation_error(ws: Workspace) -> None:
@@ -174,4 +175,5 @@ def test_gap_long_way_choice_fails(ws: Workspace) -> None:
         "\nneeds_umbrella = is_raining\n", "\nneeds_umbrella = is_raining == True\n"
     )
     ws.write("practice/gap.py", bad)
-    assert any("shortcut" in f for f in failures("shortcut_trail_guided", ws))
+    found = failures("shortcut_trail_guided", ws)
+    assert any("STEP 3" in f and "isn't the right choice" in f for f in found), found

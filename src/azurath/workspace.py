@@ -50,6 +50,16 @@ Every commit in this repository is a quest you completed.
 
 PROBE_MARKER = "@@AZURATH@@"
 
+
+def stopped_message(seconds: float) -> str:
+    """What to tell the player when their code ran too long and was stopped."""
+    return (
+        f"Your code ran for {seconds:.0f} seconds without finishing, so it was stopped. "
+        "Is there a `while` loop that never ends? Check that the thing it tests changes "
+        "each time round the loop."
+    )
+
+
 PROBE_TEMPLATE = """\
 import json as _json, sys as _sys, traceback as _tb, os as _os
 _sys.path.insert(0, _os.getcwd())
@@ -74,7 +84,11 @@ try:
     _main()
 except BaseException as _e:  # report, never crash silently
     _msg = "".join(_tb.format_exception_only(type(_e), _e)).strip()
-    _failures.append("Unexpected error: " + _msg + _where(_e))
+    _tip = ""
+    if isinstance(_e, ModuleNotFoundError):
+        _tip = (" (Imports name the folders and the file joined with dots, without `.py`:"
+                " `from critters.rules import MAX_HEALTH`.)")
+    _failures.append("Your code stopped with an error: " + _msg + _where(_e) + _tip)
 print("\\n{marker}" + _json.dumps(_failures))
 """
 
@@ -299,7 +313,7 @@ class Workspace:
         except FileNotFoundError:
             return RunResult(127, "", f"command not found: {args[0]}")
         except subprocess.TimeoutExpired:
-            return RunResult(124, "", f"timed out after {timeout:.0f}s: {' '.join(args)}")
+            return RunResult(124, "", stopped_message(timeout))
         return RunResult(proc.returncode, proc.stdout, proc.stderr)
 
     def run_python(
@@ -405,8 +419,11 @@ class Workspace:
             return [shell, "/c", command]
         return [shell, "-c", command]
 
-    def interactive(self, argv: list[str]) -> int:
-        """Run a command attached to the real terminal (editors, shells, pytest output)."""
+    def interactive(self, argv: list[str], timeout: float | None = None) -> int:
+        """Run a command attached to the real terminal (editors, shells, pytest output).
+
+        ``timeout`` is for front ends without a terminal; here, Ctrl+C stops a program.
+        """
         try:
             return subprocess.call(argv, cwd=self.root, env=self.env())
         except FileNotFoundError:

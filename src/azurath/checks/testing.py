@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -43,7 +44,9 @@ def mutation_survives(
         target = dest / module_rel
         target.write_text(target.read_text(encoding="utf-8") + mutant, encoding="utf-8")
         res = ws.run(
-            [ws.python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", test_file], cwd=dest
+            [ws.python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", test_file],
+            cwd=dest,
+            timeout=30,
         )
         return res.returncode != 1, res.tail(8)
 
@@ -73,10 +76,33 @@ def parametrize_case_counts(tree: ast.Module) -> list[int]:
 
 
 def run_pytest(ws: Workspace, r: Report, target: str, description: str) -> bool:
-    res = ws.run([ws.python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", target], timeout=600)
+    res = ws.run([ws.python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", target], timeout=30)
     if res.returncode == 5:
         return r.require(False, description, "pytest collected no tests")
-    return r.require(res.ok, description, res.tail(20))
+    friendly = []
+    for missing in sorted(set(re.findall(r"NameError: name '(\w+)' is not defined", res.output))):
+        friendly.append(
+            f"A NameError means the test file doesn't know the name `{missing}`. If it's one "
+            f"of your functions, add `{missing}` to the `from ... import ...` line at the top "
+            "of the test file."
+        )
+    detail = "\n".join(friendly + _pytest_summary(res.output, res.tail(12)))
+    return r.require(res.ok, description, detail)
+
+
+def _pytest_summary(output: str, fallback: str) -> list[str]:
+    """The lines of pytest's output that matter: where each failure is, what it says, and
+    the score. The rest (captured output, dividers) buries them."""
+    lines = output.splitlines()
+    key = [
+        line
+        for line in lines
+        if line.startswith(("E ", "FAILED", "ERROR")) or re.match(r"^[\w./\\-]+\.py:\d+: ", line)
+    ][:14]
+    if not key:
+        return [fallback]
+    score = next((line for line in reversed(lines) if " passed" in line or " failed" in line), "")
+    return ["pytest says:", *key, *([score.strip("= ")] if score else [])]
 
 
 def stub_out(names: list[str]) -> str:

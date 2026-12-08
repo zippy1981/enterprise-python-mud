@@ -9,6 +9,7 @@ message about that step.
 from __future__ import annotations
 
 import ast
+import re
 
 from azurath.checks import Report, checks_for, has_main_guard
 from azurath.checks.testing import mutation_survives, run_pytest, stub_out
@@ -24,14 +25,171 @@ UNCOMMENT_TIP = (
 )
 
 
+COMMENTED = re.compile(r"^(\s*)#(.*)$")
+STEP = re.compile(r"#\s*STEP\s+(\d+)")
+
+
+def _switched_on(line: str) -> str | None:
+    """A commented line as it reads with `# ` removed (None if it isn't commented)."""
+    m = COMMENTED.match(line)
+    return None if not m else m.group(1) + m.group(2).removeprefix(" ")
+
+
+def _hash_removed(line: str) -> str | None:
+    """A commented line with only the `#` removed: the classic slip leaves a space."""
+    m = COMMENTED.match(line)
+    return None if not m or not m.group(2).startswith(" ") else m.group(1) + m.group(2)
+
+
+def _step_of(lines: list[str], index: int) -> str:
+    for i in range(index, -1, -1):
+        m = STEP.search(lines[i])
+        if m:
+            return f"STEP {m.group(1)}"
+    return "a STEP"
+
+
+def stray_spaces(starter: str, current: str) -> list[str]:
+    """Lines where the player deleted the `#` but not the space after it."""
+    start, now = _comparable(starter.splitlines()), _comparable(current.splitlines())
+    if len(start) != len(now):
+        return []
+    start_lines = starter.splitlines()
+    found = []
+    for (i, before), (j, after) in zip(start, now, strict=True):
+        stray = _hash_removed(before)
+        if stray is not None and after == stray and stray != _switched_on(before):
+            found.append(
+                f"line {j + 1} ({_step_of(start_lines, i)}): you deleted the `#` but not the "
+                "space after it, so the line is pushed in one space too far"
+            )
+    return found
+
+
+def _comparable(lines: list[str]) -> list[tuple[int, str]]:
+    """The lines that matter, with their line numbers: players often delete the `pass`
+    placeholders and blank lines, which shouldn't stop us lining the files up."""
+    return [(i, line) for i, line in enumerate(lines) if line.strip() not in ("", "pass")]
+
+
+def choice_problems(starter: str, solution: str, current: str) -> list[str] | None:
+    """Which STEPs have the wrong line switched on, or the right one still off.
+
+    None means the file was changed by hand too much to line it up with the starter.
+    """
+    start = _comparable(starter.splitlines())
+    right = _comparable(solution.splitlines())
+    now = _comparable(current.splitlines())
+    if not (len(start) == len(right) == len(now)):
+        return None
+    start_lines = starter.splitlines()
+    problems: dict[str, str] = {}
+    on_lines: dict[str, int] = {}  # how many choices each STEP has switched on
+    right_answers: dict[str, list[str]] = {}  # each STEP's right lines
+    choices: dict[str, dict[str, bool]] = {}  # each STEP's choices: text -> is it right?
+    satisfied: set[str] = set()  # STEPs whose right answer was typed in by hand
+    for (i, before), (_, answer), (_, line) in zip(start, right, now, strict=True):
+        on = _switched_on(before)
+        step = _step_of(start_lines, i)
+        if (
+            on is not None
+            and line in (on, _hash_removed(before))
+            and not line.lstrip().startswith("#")
+        ):
+            on_lines[step] = on_lines.get(step, 0) + 1
+        if on is not None and answer != before:
+            right_answers.setdefault(step, []).append(answer)
+        if on is not None:
+            choices.setdefault(step, {})[on.strip()] = answer != before
+    for (i, before), (_, answer), (j, line) in zip(start, right, now, strict=True):
+        on = _switched_on(before)
+        if on is None or before == answer and line == before:
+            continue  # not a choice, or a wrong choice left alone
+        step = _step_of(start_lines, i)
+        if step in problems and not problems[step].endswith("Uncomment one choice."):
+            continue  # one message per STEP; a wrong line switched on beats "still off"
+        should_be_on = answer != before
+        is_on = line in (on, _hash_removed(before))
+        if line.lstrip().startswith("#"):
+            line = before  # commented out, even if the space after `#` went missing: off
+        typed = choices.get(step, {}).get(line.strip())  # another choice of this STEP?
+        if line != before and not is_on and typed is True:
+            satisfied.add(step)  # the right answer, typed on a neighbouring line: fine
+            continue
+        if line != before and not is_on and typed is False:
+            is_on, should_be_on = True, False  # a wrong choice, typed over this line
+        if line != before and not is_on:
+            problems[step] = (
+                f"{step}: line {j + 1} doesn't match any of the choices. Switch a choice on "
+                "exactly as it is: just delete the `# ` (or press Ctrl+/)."
+            )
+        elif is_on and not should_be_on:
+            why = ""
+            if line.strip().startswith("print(") and any(
+                "return" in a for a in right_answers.get(step, [])
+            ):
+                why = " `print` only shows the answer on the screen; the function must `return` it."
+            elif re.search(r"==\s*(True|False)\b", line):
+                why = (
+                    " It asks the same question twice: a True/False value already answers "
+                    "it, so `x == True` is just `x` (and `x == False` is `not x`)."
+                )
+            two = (
+                " Only one choice per STEP should be switched on."
+                if on_lines.get(step, 0) > 1
+                else ""
+            )
+            problems[step] = (
+                f"{step}: `{line.strip()}` (line {j + 1}) is switched on, but it isn't the "
+                f"right choice.{why}{two} Put its `#` back and try another."
+            )
+        elif should_be_on and not is_on and step not in problems:
+            problems[step] = f"{step}: the right line is still switched off. Uncomment one choice."
+    return [
+        msg
+        for step, msg in problems.items()
+        if not (step in satisfied and msg.endswith("Uncomment one choice."))
+    ]
+
+
+def badly_indented_choices(starter: str, current: str) -> list[str]:
+    """Uncommented lines pushed in by a number of spaces that isn't a multiple of 4."""
+    start, now = starter.splitlines(), current.splitlines()
+    found = []
+    for j, line in enumerate(now):
+        if not line.strip() or line.lstrip().startswith("#") or line in start:
+            continue
+        spaces = len(line) - len(line.lstrip(" "))
+        if spaces % 4:
+            found.append(
+                f"line {j + 1} is pushed in by {spaces} spaces. Lines inside an `if` or a "
+                "`def` need exactly 4 (8 inside both). Was it the right choice?"
+            )
+    return found
+
+
 def guided_file(ws: Workspace, r: Report, room: str, rel: str, scaffold: str) -> ast.Module | None:
     """Require the practice file exists, parses, and has been changed from the starter."""
     if not r.file(ws, rel, "Type `scaffold` to get the practice file."):
         return None
+    dungeon = load_dungeon("pythonwood")
+    starter = dungeon.room_text(room, "scaffold", scaffold)
+    current = ws.read(rel) or ""
     tree, error = ws.parse(rel)
     if tree is None:
-        detail = error or ""
-        if any(clue in detail for clue in ("indent", "unindent")):
+        raw = error or ""
+        # Guided rooms explain indentation themselves (they know which line you switched on).
+        detail = raw if "indent" in raw else tidy.explain_syntax(raw)
+        strays = stray_spaces(starter, current) or badly_indented_choices(starter, current)
+        if strays:
+            detail += "\n" + "\n".join(strays) + "\n" + UNCOMMENT_TIP
+        elif "expected an indented block" in detail:
+            detail += (
+                "\nA line ending in `:` needs a line pushed in by 4 spaces underneath it. "
+                "Is the line under it still switched off (it starts with `#`)? Or is there a "
+                "choice with the right number of spaces?"
+            )
+        elif any(clue in detail for clue in ("indent", "unindent")):
             detail += "\n" + UNCOMMENT_TIP
         else:
             detail += (
@@ -40,17 +198,28 @@ def guided_file(ws: Workspace, r: Report, room: str, rel: str, scaffold: str) ->
         r.require(False, f"`{rel}` is valid Python", detail)
         return None
     r.require(True, f"`{rel}` is valid Python")
-    starter = load_dungeon("pythonwood").room_text(room, "scaffold", scaffold)
-    changed = (ws.read(rel) or "").strip() != starter.strip()
+    changed = current.strip() != starter.strip()
     r.require(changed, "you've uncommented your answers", "Uncomment the right line in each STEP.")
-    return tree if changed else None
+    if not changed:
+        return None
+    quest = dungeon.rooms[room].quest
+    source = quest.solution.files.get(rel) if quest else None
+    if source:
+        problems = choice_problems(starter, dungeon.room_text(room, "solution", source), current)
+        if problems is not None:  # None: changed too much to compare; the other checks say why
+            r.require(not problems, "each STEP has the right line switched on", "\n".join(problems))
+            if problems:
+                return (
+                    None  # the STEP messages say exactly what to fix; the rest would only blur it
+                )
+    return tree
 
 
 def output_is(ws: Workspace, r: Report, rel: str, expected: list[str]) -> bool:
     run = ws.run_python(rel, timeout=20)
     got = [line.rstrip() for line in run.stdout.strip().splitlines()]
     if not run.ok:
-        detail = run.tail(6)
+        detail = tidy.explain_runtime(run.tail(6))
         if "NameError" in run.output:
             detail += (
                 "\nA NameError means Python doesn't know a name. Check that you picked the "
@@ -58,10 +227,16 @@ def output_is(ws: Workspace, r: Report, rel: str, expected: list[str]) -> bool:
             )
         return r.require(False, f"`python {rel}` runs without errors", detail)
     want = "\n".join(expected)
+    note = ""
+    if any("None" in line for line in got) and not any("None" in line for line in expected):
+        note = (
+            "\n`None` means a function handed nothing back. Did a STEP use `print` where it "
+            "should `return`?"
+        )
     return r.require(
         got == expected,
         f"`python {rel}` prints the right thing",
-        f"expected:\n{want}\nbut it printed:\n" + ("\n".join(got) or "(nothing)"),
+        f"expected:\n{want}\nbut it printed:\n" + ("\n".join(got) or "(nothing)") + note,
     )
 
 
@@ -141,7 +316,7 @@ def variable_grove_guided_strings(ws: Workspace, r: Report) -> None:
     output_is(
         ws, r, rel, ["PIP ACORNSWORTH", "P", "Pip Acornsworth has 15 characters", "hiphiphip"]
     )
-    problems = tidy.values_in_fstring_braces(tree)
+    problems = tidy.braces_without_f(tree) or tidy.values_in_fstring_braces(tree)
     r.require(
         not problems, "STEP 5: the f-string has variable NAMES in its { }", "\n".join(problems)
     )
@@ -267,7 +442,9 @@ def testing_meadow_guided(ws: Workspace, r: Report) -> None:
     r.probe(
         ws.probe("""
             from practice.test_practice_pen import add_berries
-            expect(add_berries(2, 3) == 5, f"STEP 2: add_berries(2, 3) should be 5, not {add_berries(2, 3)!r}")
+            got = add_berries(2, 3)
+            why = " (`None` means it handed nothing back: `print` only shows the answer, the function must `return` it)" if got is None else ""
+            expect(got == 5, f"STEP 2: add_berries(2, 3) should be 5, not {got!r}{why}")
             expect(add_berries(4, 0) == 4, "STEP 2: add_berries(4, 0) should be 4")
         """),
         "`add_berries` is finished (GREEN step)",
@@ -395,7 +572,7 @@ def critter_arena_guided(ws: Workspace, r: Report) -> None:
     """,
         timeout=20,
     )
-    if result.crashed and "timed out" in result.output:
+    if result.crashed and "without finishing" in result.output:
         r.require(
             False,
             "the loop finishes",

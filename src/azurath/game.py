@@ -163,12 +163,21 @@ class Game:
                     "(no AI helpers)."
                 )
         else:
+            # Answering check_git()'s questions can take a while, and an `azurath check` in
+            # another terminal may have saved progress meanwhile: carry on from that.
+            self.reload_state()
             name = escape(self.state.name)
             self.out.ok(f"Welcome back to {self.dungeon.name}, {name} the {self.title}.")
             self.notice_dungeon_changes()
             self.install_workspace_files()
         self.cmd_look("")
         return True
+
+    def reload_state(self) -> None:
+        """Pick up progress saved since this game loaded it (by another `azurath`)."""
+        fresh = PlayerState.load(self.ws.root)
+        if fresh is not None and fresh.dungeon == self.dungeon.id:
+            self.state = fresh
 
     def check_dungeon_files(self) -> bool:
         """Warn if the dungeon's files on disk don't match the checksum stored in the code."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -89,3 +90,39 @@ def test_returning_player_hears_about_changes(make_player, monkeypatch) -> None:
     game.notice_dungeon_changes()
     assert "has changed since you last played" in player.buffer.getvalue()
     assert game.state.dungeon_checksum == checksums.actual("pythonwood")
+
+
+def test_start_keeps_progress_saved_meanwhile(make_player) -> None:
+    """Junie's review of #13: a check in another terminal while this game waited at a
+    question must not be overwritten when the game records the checksum."""
+    from azurath.state import PlayerState
+
+    player = make_player(dungeon="pythonwood")
+    game = player.game
+    game.state.dungeon_checksum = "f" * 64
+    game.save()
+    elsewhere = PlayerState.load(game.ws.root)
+    assert elsewhere is not None
+    elsewhere.xp = 100
+    elsewhere.completed[game.dungeon.start] = datetime.now(UTC)
+    elsewhere.save(game.ws.root)  # saved by `azurath check`, after this game loaded its state
+    assert game.start()
+    saved = PlayerState.load(game.ws.root)
+    assert saved is not None and saved.xp == 100 and game.dungeon.start in saved.completed
+    assert saved.dungeon_checksum == checksums.actual("pythonwood")
+
+
+def test_the_check_command_warns_too(
+    make_player, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from azurath import cli
+
+    game = make_player(dungeon="pythonwood").game
+    game.state.dungeon_checksum = "f" * 64  # saved by an older version of the dungeon
+    game.save()
+    monkeypatch.setattr(checksums, "expected", lambda _id: "0" * 64)  # and files that don't match
+    capsys.readouterr()
+    cli.main(["-d", "pythonwood", "-w", str(game.ws.root), "check"])
+    out = capsys.readouterr().out
+    assert "don't match this version of Azurath" in out
+    assert "has changed since you last played" in out

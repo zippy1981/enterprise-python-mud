@@ -170,7 +170,6 @@ class Game:
         git = self.check_git()
         if new:
             self.out.info(f"Your project will be created at: {self.ws.root}")
-            self.out.info("(change it with --workspace PATH or the AZURATH_WORKSPACE env var)")
             if not self.confirm("Create it now?", default=True):
                 self.out.warn("No workspace, no quests. Farewell!")
                 return False
@@ -641,7 +640,7 @@ class Game:
         tips = ["`check` to test your work", "`hint` if stuck"]
         if quest.scaffold:
             tips.insert(0, "`scaffold` for starter files")
-        self.out.say("[dim]" + " · ".join(tips) + f" · workspace: {self.ws.root}[/dim]")
+        self.out.say("[dim]" + " · ".join(tips) + " · `workspace` shows where your files are[/dim]")
 
     @command("check", "verify", help="Check your work against the quest's requirements.")
     def cmd_check(self, arg: str) -> Report | None:
@@ -758,10 +757,19 @@ class Game:
             for item in report.items:
                 if item.ok or item.optional:
                     continue
-                for match in re.finditer(r"STEP (\d+)", f"{item.description} {item.detail or ''}"):
+                text = f"{item.description} {item.detail or ''}"
+                for match in re.finditer(r"STEP (\d+)", text):
                     for i in unseen:
                         if re.search(rf"\bSTEP {match.group(1)}\b", hints[i]):
                             return i
+                # No STEP: pick the hint that shares the most names (`rest`, `strongest`…)
+                words = set(re.findall(r"`([^`\s(]+)", text)) | set(re.findall(r"(\w+)\(", text))
+                words -= {"print", "return", "check"}
+                scored = [(sum(w in hints[i] for w in words), -i, i) for i in unseen]
+                best = max(scored)
+                if best[0] > 0:
+                    return best[2]
+                break  # only the first failing item counts
         return unseen[0]
 
     @command("hints", help="Show the hints you've already seen in this room.")

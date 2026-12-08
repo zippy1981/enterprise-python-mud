@@ -87,6 +87,7 @@ def choice_problems(starter: str, solution: str, current: str) -> list[str] | No
     on_lines: dict[str, int] = {}  # how many choices each STEP has switched on
     right_answers: dict[str, list[str]] = {}  # each STEP's right lines
     choices: dict[str, dict[str, bool]] = {}  # each STEP's choices: text -> is it right?
+    satisfied: set[str] = set()  # STEPs whose right answer was typed in by hand
     for (i, before), (_, answer), (_, line) in zip(start, right, now, strict=True):
         on = _switched_on(before)
         step = _step_of(start_lines, i)
@@ -113,7 +114,8 @@ def choice_problems(starter: str, solution: str, current: str) -> list[str] | No
             line = before  # commented out, even if the space after `#` went missing: off
         typed = choices.get(step, {}).get(line.strip())  # another choice of this STEP?
         if line != before and not is_on and typed is True:
-            continue  # the right answer, typed on a neighbouring line: fine
+            satisfied.add(step)  # the right answer, typed on a neighbouring line: fine
+            continue
         if line != before and not is_on and typed is False:
             is_on, should_be_on = True, False  # a wrong choice, typed over this line
         if line != before and not is_on:
@@ -127,6 +129,11 @@ def choice_problems(starter: str, solution: str, current: str) -> list[str] | No
                 "return" in a for a in right_answers.get(step, [])
             ):
                 why = " `print` only shows the answer on the screen; the function must `return` it."
+            elif re.search(r"==\s*(True|False)\b", line):
+                why = (
+                    " It asks the same question twice: a True/False value already answers "
+                    "it, so `x == True` is just `x` (and `x == False` is `not x`)."
+                )
             two = (
                 " Only one choice per STEP should be switched on."
                 if on_lines.get(step, 0) > 1
@@ -138,7 +145,11 @@ def choice_problems(starter: str, solution: str, current: str) -> list[str] | No
             )
         elif should_be_on and not is_on and step not in problems:
             problems[step] = f"{step}: the right line is still switched off. Uncomment one choice."
-    return list(problems.values())
+    return [
+        msg
+        for step, msg in problems.items()
+        if not (step in satisfied and msg.endswith("Uncomment one choice."))
+    ]
 
 
 def badly_indented_choices(starter: str, current: str) -> list[str]:
@@ -431,7 +442,9 @@ def testing_meadow_guided(ws: Workspace, r: Report) -> None:
     r.probe(
         ws.probe("""
             from practice.test_practice_pen import add_berries
-            expect(add_berries(2, 3) == 5, f"STEP 2: add_berries(2, 3) should be 5, not {add_berries(2, 3)!r}")
+            got = add_berries(2, 3)
+            why = " (`None` means it handed nothing back: `print` only shows the answer, the function must `return` it)" if got is None else ""
+            expect(got == 5, f"STEP 2: add_berries(2, 3) should be 5, not {got!r}{why}")
             expect(add_berries(4, 0) == 4, "STEP 2: add_berries(4, 0) should be 4")
         """),
         "`add_berries` is finished (GREEN step)",

@@ -30,7 +30,8 @@ npc:
       "Grizzle the gnome replaces your functions with broken ones, like a `feed`
       that forgets the 100 limit, and then runs your tests. If your tests still
       say green, they weren't really checking! Real programmers call this
-      **mutation testing**. Tests that can catch a sneaky gnome are good tests."
+      **mutation testing** (a *mutation* is a small change, like a typo on
+      purpose). Tests that can catch a sneaky gnome are good tests."
     why test: |
       "Tests are like a safety net for a trapeze artist. Once you have them, you
       can change your code bravely. If you break something, a test turns red and

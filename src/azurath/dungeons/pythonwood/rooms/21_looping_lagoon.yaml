@@ -139,7 +139,7 @@ quest:
     critters/team.py: team.py
     tests/test_team.py: test_team.py
   hints:
-    - "Make a little team at the top of your test file, `TEAM = [...]`, and use it in every test."
+    - "`strongest([])` must give `\"\"`: an empty team has no first critter, so `team[0]` crashes. Check for the empty team first: `if not team: return \"\"`."
     - "`total_health`: start `total = 0`, loop over the team with `total += critter[\"health\"]`, and return `total`."
     - "`strongest`: remember the best critter so far. Only replace it when the new one is **strictly** bigger (`>`), so the first one wins ties."
     - "Grizzle's favourite trick is a `strongest` that just returns the first critter's name. A test where the strongest isn't first will catch him."

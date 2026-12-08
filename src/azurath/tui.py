@@ -69,7 +69,9 @@ def quest_panel(snap: Snapshot) -> Text:
     status = ("✔ complete", "green") if snap.quest_done else ("open", "yellow")
     text = Text.assemble((snap.quest, "bold"), "  ", status)
     if snap.quest_done:
-        forward = [e for e in snap.exits if not e.locked]
+        order = {r.id: r.order for r in snap.map}
+        here = order.get(snap.room, 0)
+        forward = [e for e in snap.exits if not e.locked and order.get(e.room, 0) > here]
         where = ", ".join(f"{e.direction} to {e.name}" for e in forward)
         text.append(f"\n\nWell done! Off you go: {where}." if where else "\n\nWell done!")
         return text
@@ -230,8 +232,6 @@ class AzurathApp(App[None]):
 
     def show(self, line: str, result: Result, snap: Snapshot) -> None:
         log = self.query_one("#log", RichLog)
-        if line != "start":
-            log.write(Text(f"› {line}", style="bold magenta"))
         log.write(Text.from_ansi(result.ansi.rstrip("\n")))
         self.refresh_sidebar(snap)
         if result.quit:
@@ -277,6 +277,24 @@ class AzurathApp(App[None]):
     def action_command(self, line: str) -> None:
         if not self.busy:
             self.fit_output()
+            log = self.query_one("#log", RichLog)
+            log.write(Text(f"› {line}", style="bold magenta"))
+            verb = line.split(" ", 1)[0].lower()
+            if verb in {
+                "check",
+                "verify",
+                "pytest",
+                "test",
+                "tests",
+                "python",
+                "py",
+            } or verb.startswith("!"):
+                log.write(
+                    Text(
+                        "⏳ working… (if this takes ages, a loop in your code may never end)",
+                        style="dim",
+                    )
+                )
             self.run_command(line)
 
     @on(Input.Submitted, "#command")

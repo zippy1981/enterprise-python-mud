@@ -242,6 +242,18 @@ Messages rated *helped*, several *excellent*:
 - Barnaby's Backpack ran two lines together.
 - The map still showed 🔒 on a room whose way had opened.
 
+### Ava: The Lily Pad Steps → The Critter Arena (the end)
+Finished the game, no `solution`. Dad stepped in three times. Rated *helped*:
+- "the `return` on line 13 is inside the loop, so the function stops on the very first go round" (*excellent*);
+- the YAML "same column" message;
+- the STEP messages;
+- "Is the line under it still switched off?"
+
+**Dad's notes**
+1. **Looping Lagoon: `strongest([])` crashed with "Unexpected error: IndexError: list index out of range".** Ava didn't know which team caused it. Hint 1 was about something the scaffold had already done.
+2. **Robot Tower: a step with both `uses:` and `run:` passed `check`,** though GitHub refuses it.
+3. **Critter Arena: a `while` loop that never ended.** In the TUI, the story pane stayed blank for 81 s: no echo of the command, no "working…". The plain-English message that the plain terminal game shows never reached her through the playtest driver, which stopped waiting after 30 s.
+
 ### Changes after round 3 (Ben)
 - **Guided messages:**
   - The Packing Porch's example is `uv add cowsay`, matching the Burrow.
@@ -277,3 +289,62 @@ Messages rated *helped*, several *excellent*:
 - The forest welcome comes **before** the git questions. A save point is announced as "💾 Save point made: git commit -m …".
 - The intro adds "if you've never coded at all, you're ready too". The Signpost explains that a `#` makes a **comment**.
 - Lead-in sentences for the Abacus, Tally Tree (with *incrementing*/*decrementing*), Forked Path and Crossroads pages.
+
+
+## Round 4
+
+Two fresh kids on the newest build, on the first half of the game, which had changed the most.
+
+### Zoe: The Signpost → The Crossroads (never coded, never used Scratch)
+**"Yes, this stretch is playable for a 12-year-old who has never coded, with occasional help."** Ten rooms finished, with Dad needed once. Variable Grove's errors "taught well".
+
+Rated *helped*:
+- "One side is text (it has quotes) and the other is a number… `health = 50`, not `health = "50"`" (*the best message in this stretch*);
+- "Words that Python should print need quotes around them";
+- "Only one choice per STEP should be switched on";
+- "'Mood check done!' only prints some of the time… move it back to the left edge".
+
+**Dad's note:** Zoe "fixed" `# pet name = "Pip"` in place to `pet_name = "Pip"` instead of switching on the right line. The check said "the right line is still switched off", but her code was right.
+
+**Other findings**
+- Bramble and Fern assume you've used Scratch.
+- The Forked Path's STEP 4 bullet packs `elif`, `pass`, "placeholder" and "empty block" together.
+- "(change it with --workspace PATH or the AZURATH_WORKSPACE env var)" means nothing at 12. Every `quest` printed the full workspace path.
+- An end-of-line `# comment` didn't count for the hello.py bonus.
+- "Off you go: west to The Forked Path, east to…" offered the way back.
+
+### Omar: The Stepping Stones → The Testing Meadow
+**"Yes, this stretch is playable for a 12-year-old first-time coder with occasional help."** Dad stepped in twice, both for the same idea: a function giving back `None`.
+
+**Dad's notes**
+1. **Practice Pen: "STEP 2: add_berries(2, 3) should be 5, not None".** pytest's captured output showed `5`, so Omar thought it *was* 5. The `print` choice wasn't explained.
+2. **Testing Meadow: `rest` with its only `return` inside the `if`** got "Is there a `return` that always runs?" Omar could *see* a `return`.
+
+**Other findings**
+- Function Falls showed ✔ "every function always reaches a `return`" for a `describe` with no `return` at all.
+- `ask if` at Function Falls gave away the whole `is_tired` answer.
+- The Meadow showed Part 2 (`rest`) ✘ rows while Omar was still on Part 1.
+- "Edge case" and "mutation testing" were never explained.
+- Wrong `== True` choices weren't told *why*.
+
+### Changes after rounds 3 and 4 (Ava, Zoe, Omar)
+- **The TUI shows the command straight away**, plus "⏳ working… (if this takes ages, a loop in your code may never end)" for `check`, `pytest`, `python` and `!` commands. The stray "The runes examine your code…" spinner line is gone. The playtest driver waits up to 3 minutes.
+- **Explaining `None`:**
+  - The Practice Pen says "(`None` means it handed nothing back: `print` only shows the answer, the function must `return` it)".
+  - The Testing Meadow (and Function Falls) say "your `return` on line N is pushed in under the `if`, so it only runs when the `if` is True… Move it back out to 4 spaces".
+  - A function with no `return` at all gets "has no `return` at all, so it hands back nothing (`None`)".
+- **The Testing Meadow goes in order.** Part 1 must have tests for `feed`, `describe` and `is_tired` before any Part 2 rows appear. Then "Part 2: there are tests for `rest`", then "Part 2: `actions.py` has a `rest` function… Your rest tests should be red now".
+- **Guided rooms:**
+  - The right answer typed over a neighbouring line counts.
+  - A wrong `== True` choice explains "It asks the same question twice…".
+- **Looping Lagoon:**
+  - "`strongest([])` crashed: IndexError… An empty list has no item 0, so `team[0]` fails. Handle the empty team first."
+  - Hint 1 is now about the empty team.
+- **Robot Tower:** a step with both `uses:` and `run:` fails, with "give the `run:` its own step".
+- **Hints:** with no STEP to match, `hint` picks the one that names the same function as the first ✘ (`strongest`, `rest`…).
+- **No Scratch assumed:** Bramble ("like a labelled box in your room. (If you've used Scratch…)") and Fern ("*if* it's raining, take an umbrella… (In Scratch, it's the if then block.)").
+- The Forked Path's STEP 4 is split into three short bullets.
+- No `--workspace`/env-var line on first run. `quest` says "`workspace` shows where your files are" instead of printing a long path.
+- The hello.py bonus counts an end-of-line `# comment`, and says how to earn it.
+- "Off you go" lists only the way forward.
+- `ask if` uses `is_hungry`, not the quest's answer. *Edge case* and *mutation* are explained where they first appear.

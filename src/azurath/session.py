@@ -18,6 +18,7 @@ another language (the VS Code extension is JavaScript) can use it too.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -186,6 +187,9 @@ class Session:
             dungeon=dungeon or load_dungeon(settings.dungeon or "enterprise"),
         )
         self.game.ws = CapturingWorkspace(self.game.ws.root, self.console)
+        # Rich's "The runes examine your code…" spinner can't spin in a captured log; it
+        # would only leave a stray line behind.
+        self.console.status = lambda *args, **kwargs: contextlib.nullcontext()  # type: ignore[method-assign]
         self._opened: list[str] = []
         self._open_file = open_file
         self.game.open_file = self._opening

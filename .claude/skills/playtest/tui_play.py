@@ -95,7 +95,7 @@ async def play(args: argparse.Namespace) -> None:
 
     async def settle(pilot) -> None:
         await pilot.pause(0.05)
-        for _ in range(600):
+        for _ in range(3600):  # up to 3 minutes: a check on code that loops forever takes a while
             await pilot.pause(0.05)
             if app.question is not None or (not app.busy and not app.workers):
                 await pilot.pause(0.1)

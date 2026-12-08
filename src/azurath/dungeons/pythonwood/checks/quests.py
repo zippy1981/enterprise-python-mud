@@ -82,8 +82,9 @@ def trailhead(ws: Workspace, r: Report) -> None:
         load_dungeon("pythonwood").room_text("trailhead", "scaffold", "hello.py").splitlines()
     )
     r.suggest(
-        any(line.strip().startswith("#") and line not in starter for line in source.splitlines()),
+        any("#" in line and line not in starter for line in source.splitlines()),
         "you left a `#` comment of your own, explaining your program",
+        "Add a line starting with `#` (or a `#` at the end of a line) saying what it does.",
     )
 
 
@@ -414,10 +415,20 @@ def testing_meadow(ws: Workspace, r: Report) -> None:
         tidy.bool_shortcut_problems(actions, "actions.py"),
         "`actions.py` still takes the True/False shortcut",
     )
-    r.probe(
-        ws.probe(actions_probe("actions", with_rest=True)),
-        "`rest` (and the other actions) return the right answers",
+    _no_problems(
+        r, tidy.returns_only_inside_if(actions), "every function always reaches a `return`"
     )
+    has_rest = "rest" in {fn.name for fn in tidy.functions(actions)}
+    if has_rest:
+        r.probe(
+            ws.probe(actions_probe("actions", with_rest=True)),
+            "`rest` (and the other actions) return the right answers",
+        )
+    else:
+        r.probe(
+            ws.probe(actions_probe("actions", with_rest=False)),
+            "`feed`, `describe` and `is_tired` still return the right answers",
+        )
     rel = "tests/test_actions.py"
     tree = python_file(ws, r, rel)
     if tree is None:
@@ -425,11 +436,28 @@ def testing_meadow(ws: Workspace, r: Report) -> None:
     _enough_tests(r, tree, rel, 5)
     called = tidy.calls_in_tests(tree)  # calls inside test_ functions, not elsewhere
     untested = [name for name in ("feed", "describe", "is_tired", "rest") if name not in called]
+    part1 = [n for n in untested if n != "rest"]
+    if part1:  # Part 1 first, as the quest says; Part 2 (rest) comes after
+        r.require(
+            False,
+            "Part 1: there are tests for `feed`, `describe` and `is_tired`",
+            "no tests call: " + ", ".join(part1),
+        )
+        return
+    r.require(True, "Part 1: there are tests for `feed`, `describe` and `is_tired`")
     r.require(
         not untested,
-        "there are tests for `feed`, `describe`, `is_tired` and `rest`",
-        "no tests call: " + ", ".join(untested),
+        "Part 2: there are tests for `rest` (written first: red, then green)",
+        "Write tests that call `rest`, then add `rest` to actions.py.",
     )
+    if not has_rest:
+        r.require(
+            False,
+            "Part 2: `actions.py` has a `rest` function",
+            "Your rest tests should be "
+            "red now. Add `rest` to actions.py (and to your test file's import line).",
+        )
+        return
     if not run_pytest(ws, r, rel, "all your tests are GREEN"):
         return
     _stub_gnomes(ws, r, rel, "actions.py", ["feed", "describe", "is_tired", "rest"])
@@ -627,7 +655,14 @@ for fn, arg, want in cases:
     func = getattr(team_mod, fn, None)
     if not expect(callable(func), f"there's no function called `{fn}` in critters/team.py"):
         continue
-    got = func(arg)
+    try:
+        got = func(arg)
+    except Exception as exc:
+        tip = ""
+        if isinstance(exc, IndexError) and arg == []:
+            tip = " An empty list has no item 0, so `team[0]` fails. Handle the empty team first."
+        expect(False, f"`{fn}({arg!r})` crashed: {type(exc).__name__}: {exc}.{tip}")
+        continue
     expect(got == want, f"`{fn}` gave {got!r} for {arg!r}, but it should be {want!r}")
 expect(TEAM == original, "one of your functions changed the team it was given. Don't modify the list!")
 """
@@ -740,6 +775,13 @@ def robot_tower(ws: Workspace, r: Report) -> None:
         any("ubuntu" in str(j.get("runs-on", "")) for j in jobs), "a job `runs-on: ubuntu-latest`"
     )
     steps = [s for j in jobs for s in (j.get("steps") or []) if isinstance(s, dict)]
+    both = [s for s in steps if "uses" in s and "run" in s]
+    r.require(
+        not both,
+        "each step does one thing (`uses:` or `run:`, not both)",
+        "A step has both `uses:` and `run:`, which GitHub refuses. Give the `run:` its own "
+        "step: start it on a new line with `- ` (lined up with the other steps' dashes).",
+    )
     uses = [str(s.get("uses", "")) for s in steps]
     runs = [str(s.get("run", "")) for s in steps]
     r.require(

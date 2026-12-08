@@ -253,7 +253,7 @@ def braces_without_f(tree: ast.Module) -> list[str]:
         ):
             found.append(
                 f"line {node.lineno}: {node.value!r} has {{ }} but no `f` in front of the quote, "
-                "so Python prints the braces as they are. Put `f` before the first quote"
+                "so Python prints the braces as they are. Put `f` before the first quote."
             )
     return found
 
@@ -271,12 +271,18 @@ def returns_only_inside_if(tree: ast.Module) -> list[str]:
             if isinstance(n, ast.Return)
         ]
         has_else = any(isinstance(s, ast.If) and s.orelse for s in fn.body)
+        if not nested and not top and not any(isinstance(n, ast.Return) for n in ast.walk(fn)):
+            problems.append(
+                f"`{fn.name}()` has no `return` at all, so it hands back nothing (`None`). "
+                "Use `return` to hand the answer back (not `print`)"
+            )
+            continue
         if nested and not top and not has_else:
             line = nested[-1].lineno
             problems.append(
-                f"`{fn.name}()`: your `return` on line {line} is inside the `if`, so it only "
-                "runs when the `if` is True. The rest of the time the function hands back "
-                "nothing (`None`). Move the `return` out to 4 spaces, under the `if`"
+                f"`{fn.name}()`: your `return` on line {line} is pushed in under the `if`, so it "
+                "only runs when the `if` is True. The rest of the time the function hands back "
+                "nothing (`None`). Move the `return` back out to 4 spaces, below the `if`"
             )
     return problems
 

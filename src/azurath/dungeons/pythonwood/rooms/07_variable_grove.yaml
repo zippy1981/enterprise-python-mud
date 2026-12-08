@@ -15,8 +15,8 @@ npc:
   aliases: [bramble, squirrel]
   greeting: |
     "Oh! Hello! Sorry, busy busy busy. These jars are **variables**: a label on
-    the outside, a value on the inside. You've used them in Scratch: the orange
-    **set my score to 0** block made one!
+    the outside, a value on the inside, like a labelled box in your room. (If
+    you've used Scratch, the orange **set my score to 0** block made one!)
 
     In Python you make a variable just by giving it a value:
 

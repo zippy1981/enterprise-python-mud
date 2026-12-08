@@ -100,7 +100,7 @@ def test_a_return_only_inside_the_if_is_explained() -> None:
         "        return new\n"
     )
     found = tidy.returns_only_inside_if(tree)
-    assert found and "line 5" in found[0] and "inside the `if`" in found[0]
+    assert found and "line 5" in found[0] and "under the `if`" in found[0]
     fine = ast.parse("def f(x):\n    if x:\n        return 1\n    else:\n        return 2\n")
     assert tidy.returns_only_inside_if(fine) == []
 
@@ -348,3 +348,58 @@ def test_quitting_with_a_pop_up_open_does_not_hang(tmp_path: Path) -> None:
         time.sleep(0.05)
     assert app._pending is None
     assert not (tmp_path / "proj" / ".azurath").exists()  # quitting said no to "Create it now?"
+
+
+# --- rounds 3 and 4 (Ava, Omar, Zoe) -------------------------------------------------------
+
+
+def test_a_step_with_uses_and_run_is_refused(tmp_path: Path) -> None:
+    ws = Workspace(tmp_path)
+    ws.write(
+        ".github/workflows/tests.yml",
+        "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "      - uses: actions/checkout@v4\n"
+        "      - uses: astral-sh/setup-uv@v6\n        run: uv run pytest\n",
+    )
+    found = failures("robot_tower", ws)
+    assert any("not both" in f for f in found), found
+
+
+def test_a_crash_names_the_input_that_caused_it(tmp_path: Path) -> None:
+    ws = Workspace(tmp_path)
+    ws.write("critters/__init__.py", "")
+    ws.write(
+        "critters/team.py",
+        'def total_health(team):\n    """Add up."""\n    total = 0\n    for c in team:\n'
+        '        total += c["health"]\n    return total\n\n\n'
+        'def strongest(team):\n    """Best."""\n    best = team[0]\n    for c in team:\n'
+        '        if c["health"] > best["health"]:\n            best = c\n'
+        '    return best["name"]\n\n\n'
+        'def roll_call(team):\n    """Names."""\n    names = []\n    for c in team:\n'
+        '        names.append(c["name"])\n    return names\n',
+    )
+    found = "\n".join(failures("looping_lagoon", ws))
+    assert "`strongest([])` crashed" in found and "has no item 0" in found
+
+
+def test_the_right_answer_typed_over_another_line_counts() -> None:
+    starter = text("variable_grove_guided", "scaffold", "acorns.py")
+    right = text("variable_grove_guided", "solution", "acorns.py")
+    # Zoe "fixed" `# pet name = "Pip"` into `pet_name = "Pip"` instead of switching on line 9.
+    current = starter.replace('# pet name = "Pip"', 'pet_name = "Pip"', 1)
+    problems = guided.choice_problems(starter, right, current)
+    assert problems is not None and not any(p.startswith("STEP 1") for p in problems)
+
+
+def test_hints_follow_the_failing_function_name(make_player) -> None:
+    from azurath.checks import Report
+
+    player = make_player(dungeon="pythonwood")
+    game = player.game
+    room = game.dungeon.rooms["looping_lagoon"]
+    game.state.visit(room.id)
+    report = Report()
+    report.require(False, "the team functions work", "`strongest([])` crashed: IndexError")
+    game.last_report, game.last_report_room = report, room.id
+    index = next(i for i, h in enumerate(room.quest.hints) if "strongest([])" in h)
+    assert f"Hint {index + 1}/" in player("hint")

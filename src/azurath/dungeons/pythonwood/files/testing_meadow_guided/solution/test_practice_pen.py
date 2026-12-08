@@ -25,7 +25,8 @@ def test_add_berries():
     assert add_berries(2, 3) == 5
 
 
-# STEP 3: An edge case: picking 0 berries. Uncomment the right test.
+# STEP 3: An edge case (a tricky value right at the edge, like zero): picking 0 berries.
+#         Uncomment the right test.
 # def test_picking_no_berries():
 #     assert add_berries(4, 0) == 0
 

@@ -103,3 +103,24 @@ def test_json_lines_protocol(tmp_path: Path) -> None:
     assert by_id[4]["type"] == "error"
     assert by_id[5]["result"]["quit"] is True
     assert 6 not in by_id
+
+
+def test_a_folder_with_files_in_it_is_not_taken_over_by_default(tmp_path: Path) -> None:
+    """Junie's review of #19: opening the panel on a folder must not commit what's in it."""
+    folder = tmp_path / "proj"
+    folder.mkdir()
+    (folder / "secret-work.txt").write_text("not a game file\n", encoding="utf-8")
+    session = make_session(tmp_path)
+    result = session.start()
+    assert result.quit  # the default answer is no
+    assert "already has 1 thing(s) in it" in result.text
+    assert not (folder / ".azurath").exists() and not (folder / ".git").exists()
+
+
+def test_answers_for_says_yes_to_one_question_by_its_wording(tmp_path: Path) -> None:
+    folder = tmp_path / "proj"
+    folder.mkdir()
+    (folder / "notes.txt").write_text("mine\n", encoding="utf-8")
+    session = make_session(tmp_path)
+    result = session.start(answers_for={"Create it now?": "y"})
+    assert not result.quit and (folder / ".azurath").is_dir()

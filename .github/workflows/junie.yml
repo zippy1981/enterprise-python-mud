@@ -25,6 +25,9 @@ jobs:
           fetch-depth: 1
       # Junie validates its review by running the project's own checks (uv run pytest…).
       - uses: astral-sh/setup-uv@v6
+      # Junie's own shell doesn't see the tool-cache PATH setup-uv adds, so put uv
+      # where every shell looks (a copy, not a link: see CLAUDE.md).
+      - run: sudo install -m 0755 "$(command -v uv)" "$(command -v uvx)" /usr/local/bin/
       - run: uv sync --locked --all-extras
       - uses: JetBrains/junie-github-action@v1
         with:

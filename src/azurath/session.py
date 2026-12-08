@@ -116,6 +116,15 @@ def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
         proc.kill()
 
 
+_running: set[subprocess.Popen[bytes]] = set()  # programs running now, to stop on shutdown
+
+
+def stop_running_programs() -> None:
+    """Stop every program the game is running, and what they started."""
+    for proc in list(_running):
+        _kill_tree(proc)
+
+
 def run_captured(
     argv: list[str], cwd: Path, env: dict[str, str], timeout: float = TIMEOUT
 ) -> tuple[int, str, bool]:
@@ -146,16 +155,20 @@ def run_captured(
     reader = threading.Thread(target=drain, daemon=True)
     reader.start()
     stopped = False
+    _running.add(proc)
     try:
-        code = proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        _kill_tree(proc)
-        code = proc.wait()
-        stopped = True
-    reader.join(timeout=2)
-    if reader.is_alive():  # something it started in the background still holds the output
-        _kill_tree(proc)
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            code = proc.wait()
+            stopped = True
         reader.join(timeout=2)
+        if reader.is_alive():  # something it started in the background still holds the output
+            _kill_tree(proc)
+            reader.join(timeout=2)
+    finally:
+        _running.discard(proc)
     stdout.close()
     return (124 if stopped else code), output.text(), stopped
 
@@ -534,6 +547,15 @@ def main(argv: list[str] | None = None) -> int:
     settings = AzurathSettings(**overrides)
     # Opened files are reported to the front end, which opens them itself.
     session = Session(settings, width=args.width, open_file=lambda _path, _rel: True)
+    if sys.platform != "win32":
+        # A front end that closes (VS Code's Restart) sends SIGTERM: stop the player's
+        # program too, which runs in its own process group. (On Windows the front end
+        # stops the whole tree with taskkill /T.)
+        def stop(_signum: int, _frame: object) -> None:
+            stop_running_programs()
+            os._exit(143)
+
+        signal.signal(signal.SIGTERM, stop)
     serve(session, sys.stdin, sys.stdout)
     return 0
 

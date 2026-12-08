@@ -34,7 +34,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-color", action="store_true", help="Disable colors")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("play", help="Play the game (default)")
-    sub.add_parser("tui", help="Play in a split-screen window (needs the `tui` extra)")
+    tui = sub.add_parser("tui", help="Play in a split-screen window (needs the `tui` extra)")
+    tui.add_argument(
+        "--browser", action="store_true", help="Play it in your web browser (this computer only)"
+    )
+    tui.add_argument("--port", type=int, help="Port for --browser (default: any free one)")
+    tui.add_argument("--no-open", action="store_true", help="With --browser: don't open a tab")
     check = sub.add_parser("check", help="Run the current room's quest check and exit")
     check.add_argument("room", nargs="?", help="Room id to check instead of the current one")
     sub.add_parser("status", help="Show progress and exit")
@@ -153,6 +158,23 @@ def main(argv: list[str] | None = None) -> int:
         names = ", ".join(atlas.dungeons)
         print(f"Which dungeon? Pass --dungeon ({names}).", file=sys.stderr)
         return 2
+
+    if command == "tui" and args.browser:
+        try:
+            from azurath import tui_web
+        except ImportError:
+            print(
+                "Playing in the browser needs textual-serve: `uv sync --extra tui` "
+                "(or `pip install azurath[tui]`), then `azurath tui --browser`.",
+                file=sys.stderr,
+            )
+            return 2
+        workspace = settings.workspace or Path.cwd() / dungeon.workspace
+        child = ["--dungeon", dungeon.id, "--workspace", str(workspace.resolve())]
+        if args.editor:
+            child += ["--editor", args.editor]
+        tui_web.serve(child, port=args.port, open_browser=not args.no_open)
+        return 0
 
     if command == "tui":
         try:

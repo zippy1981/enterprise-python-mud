@@ -150,7 +150,8 @@ uv run azurath tui
 The same game in panes: the story and command box on the left, and a sidebar with the
 quest's live checklist, exit and command buttons, a clickable map and your items. F5
 checks, F2 gives a hint, F3 reads, and Ctrl+Q quits. Every command still works by
-typing it. To play it in a browser, run `uvx --from textual-dev textual serve "azurath tui"`.
+typing it. To play the same thing in your web browser, run `uv run azurath tui --browser`:
+it runs only on your computer, behind a secret link (see `docs/tui-in-browser.md`).
 
 ## Playing in VS Code
 

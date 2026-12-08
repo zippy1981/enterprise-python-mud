@@ -9,9 +9,7 @@
   exits and the common commands, the map with your progress, and your items.
 
 Every command still works by typing it. The buttons just type it for you. To play
-in a browser instead, run it through Textual's web server::
-
-    uvx --from textual-dev textual serve "azurath tui"
+in a browser instead: ``azurath tui --browser`` (see :mod:`azurath.tui_web`).
 
 It drives the game through :class:`azurath.session.Session`, the headless API
 the other front ends use too.
@@ -19,6 +17,7 @@ the other front ends use too.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import threading
@@ -56,7 +55,7 @@ def inline(text: str, style: str = "") -> Text:
         if part.startswith("`") and part.endswith("`") and len(part) > 1:
             out.append(part[1:-1], style="bold cyan")
         elif part.startswith("**") and part.endswith("**") and len(part) > 3:
-            out.append(part[2:-2], style="bold")
+            out.append(part[2:-2].strip("`"), style="bold")
         else:
             out.append(part)
     return out
@@ -411,8 +410,18 @@ class AzurathApp(App[None]):
     def open_file(self, path: Path, rel: str) -> bool:
         """Open a file for `edit`: suspend the UI for terminal editors like vim."""
         choice = choose_editor(path, self.settings.editor)
-        if choice is None:
-            return False
+        in_browser = os.environ.get("AZURATH_IN_BROWSER") == "1"
+        if choice is None or (choice.blocking and in_browser):
+            # A browser tab can't hand its screen to vim: point at the file instead.
+            self.call_from_thread(
+                self.query_one("#log", RichLog).write,
+                Text(
+                    f"Open {rel} (in your {self.session.game.ws.root.name} folder) in your "
+                    "text editor, like Mousepad or VS Code. Save it, then press Check.",
+                    style="yellow",
+                ),
+            )
+            return True
         if choice.blocking:
             # Called from the worker thread: the suspend has to happen on the UI thread.
             self.call_from_thread(self._edit_blocking, choice.argv)

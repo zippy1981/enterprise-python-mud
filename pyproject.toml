@@ -26,6 +26,8 @@ azurath = "azurath.cli:main"
 [project.optional-dependencies]
 tui = [
     "textual>=0.80",
+    # `azurath tui --browser`: the same app in a web browser, on this computer only.
+    "textual-serve>=1.1",
 ]
 
 [build-system]

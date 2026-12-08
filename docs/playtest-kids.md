@@ -130,6 +130,29 @@ Reached the epilogue, no `solution`. Dad stepped in three times.
 
 Three new kids on the round 1 fixes. They made **at least one realistic mistake in every room** on purpose, and rated each error message.
 
+### Maya: The Signpost → The Crossroads (fresh computer, never used Scratch)
+Ten rooms finished; Dad stepped in three times. Rated *helped*:
+- "you deleted the `#` but not the space after it";
+- "A bracket is missing its partner";
+- "has { } but no `f` in front of the quote… Put `f` before the first quote" (her favourite);
+- "One `=` stores a value. To ASK… use `==`";
+- "pushed in by 2 spaces, but it should be exactly 4".
+
+**Dad's notes**
+1. **"Put its `#` back" failed when Maya typed `#print(...)` without the space.** The game still counted the line as switched on.
+2. **She "fixed" a wrong choice (`height = 1,5` → `1.5`) instead of switching the right one on.** The message said the right code "isn't the right choice".
+3. **Crossroads: `Mood check done!` inside the `else`.** Seven near-identical lines in Python list syntax (`['I'm doing OK.']`). "But I DID print Mood check done!"
+
+**Other findings**
+- `print(Hello, Pythonwood!)` gave only "invalid syntax". `health = "50"` gave a raw `TypeError … 'str' and 'int'`.
+- Abacus Hollow still blamed STEP 4 for a STEP 1 mistake, in a second ✘ after the STEP message.
+- The hello.py starter's own comment ticked the "you left a comment" bonus.
+- Hello World showed an indentation item before indentation is taught.
+- The harness, and the real TUI, never exited while a pop-up was open.
+- The game opened with git questions before any story. "Commit" wasn't explained when it happened.
+- The intro assumed Scratch ("If you've made things in Scratch…").
+- Some pages opened with a bare table or code block. The Signpost said "Remember, Python skips anything after a #" before comments are taught.
+
 ### Leo: The Stepping Stones → The Testing Meadow
 Six rooms finished; Dad stepped in once. The new messages rated *helped me fix it*:
 - "This line needs a colon";
@@ -234,3 +257,23 @@ Messages rated *helped*, several *excellent*:
   - `**bold**` renders in check lines in both panes.
   - Barnaby's Backpack is a bullet list.
   - The map shows ○ (open) for a room you can now walk to, instead of 🔒.
+
+### Changes after Maya (round 2)
+- **Guided STEP comparison:**
+  - A line put back with `#` and no space counts as switched off.
+  - A wrong choice typed over another line is recognised as that wrong choice.
+  - Where one STEP has several problems, the wrong line that's switched on is reported first.
+  - A choice that's been edited is still reported as "doesn't match any of the choices".
+- **When a guided room finds a wrong STEP, it stops there.** The room's own value checks (the Abacus "STEP 4: the remainder of 13…") no longer add a second, misleading ✘.
+- **Crossroads:**
+  - When only `Mood check done!` is missing in some cases, one message: "only prints some of the time. It's pushed in under one of the blocks; move it back to the left edge".
+  - Otherwise at most two cases, written as plain text (`should print: I'm doing OK. / Mood check done!`).
+- Plain-English help:
+  - "Words that Python should print need quotes around them" for `print(Hello…)`;
+  - "One side is text (it has quotes) and the other is a number…" for `TypeError … 'str' and 'int'`;
+  - a NameError note in run failures.
+- The hello.py bonus needs a comment *of your own*. Files with no blocks yet don't get an indentation item.
+- **Quitting the TUI with a pop-up open answers it "no", so nothing hangs.** For "Create it now?" that means no project gets created after you've left. The harness exits promptly too.
+- The forest welcome comes **before** the git questions. A save point is announced as "💾 Save point made: git commit -m …".
+- The intro adds "if you've never coded at all, you're ready too". The Signpost explains that a `#` makes a **comment**.
+- Lead-in sentences for the Abacus, Tally Tree (with *incrementing*/*decrementing*), Forked Path and Crossroads pages.

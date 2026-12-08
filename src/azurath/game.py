@@ -164,10 +164,11 @@ class Game:
     def start(self) -> bool:
         """Greet the player and make sure the workspace exists. False means abort."""
         self.out.say(BANNER.format(version=__version__))
+        new = not self.ws.root.exists() or not (self.ws.root / ".azurath").exists()
+        if new and self.dungeon.intro:
+            self.out.md(self.dungeon.intro)  # the story first, then the setup questions
         git = self.check_git()
-        if not self.ws.root.exists() or not (self.ws.root / ".azurath").exists():
-            if self.dungeon.intro:
-                self.out.md(self.dungeon.intro)
+        if new:
             self.out.info(f"Your project will be created at: {self.ws.root}")
             self.out.info("(change it with --workspace PATH or the AZURATH_WORKSPACE env var)")
             if not self.confirm("Create it now?", default=True):
@@ -389,7 +390,7 @@ class Game:
                 self.out.info("git: nothing new to commit.")
                 return True
             if result.ok:
-                self.out.ok(f'git commit -m "{message}"')
+                self.out.ok(f'💾 Save point made: git commit -m "{message}"')
                 return True
             if attempt == 0 and self._fix_commit_failure(result):
                 continue  # fixed: try once more

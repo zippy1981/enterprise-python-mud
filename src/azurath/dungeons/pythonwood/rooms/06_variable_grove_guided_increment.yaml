@@ -27,6 +27,10 @@ npc:
 pages:
   - title: Shortcuts for changing a variable
     body: |
+      Changing a variable by a little bit is so common that Python has
+      shortcuts for it. Adding 1 is called **incrementing**; taking 1 away is
+      **decrementing**.
+
       | Shortcut | Means |
       |---|---|
       | `score += 1` | `score = score + 1` (**increment**: go up) |

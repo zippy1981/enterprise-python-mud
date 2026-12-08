@@ -45,6 +45,9 @@ npc:
 pages:
   - title: Making a choice
     body: |
+      An `if` lets your program choose: it runs some lines only when a question
+      is True. Here's one:
+
       ```python
       acorns = 12
       if acorns > 10:

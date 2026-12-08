@@ -17,6 +17,7 @@ from azurath import yamlstrict
 from azurath.checks import Report, checks_for, has_main_guard
 from azurath.checks.pyproject import dev_deps, load_pyproject, runtime_deps
 from azurath.checks.testing import mutation_survives, run_pytest, stub_out, test_functions
+from azurath.content import load_dungeon
 from azurath.dungeons.pythonwood.checks import tidy
 from azurath.workspace import Workspace
 
@@ -67,7 +68,7 @@ def trailhead(ws: Workspace, r: Report) -> None:
     run = ws.run_python("hello.py")
     printed = run.stdout.strip()
     detail = (
-        run.tail()
+        tidy.explain_runtime(run.tail())
         if not run.ok
         else f"it printed {printed!r}. Check the spelling, capitals and punctuation!"
     )
@@ -77,9 +78,12 @@ def trailhead(ws: Workspace, r: Report) -> None:
         detail if printed or not run.ok else "it printed nothing. Did you use print()?",
     )
     source = ws.read("hello.py") or ""
+    starter = set(
+        load_dungeon("pythonwood").room_text("trailhead", "scaffold", "hello.py").splitlines()
+    )
     r.suggest(
-        any(line.strip().startswith("#") for line in source.splitlines()),
-        "you left a `#` comment explaining your program",
+        any(line.strip().startswith("#") and line not in starter for line in source.splitlines()),
+        "you left a `#` comment of your own, explaining your program",
     )
 
 
@@ -129,7 +133,9 @@ def variable_grove(ws: Workspace, r: Report) -> None:
     if tree is None:
         return
     run = ws.run_python("critter.py")
-    if not r.require(run.ok, "`python critter.py` runs without errors", run.tail(8)):
+    if not r.require(
+        run.ok, "`python critter.py` runs without errors", tidy.explain_runtime(run.tail(8))
+    ):
         return
     r.probe(ws.probe(CRITTER_PROBE), "your critter's variables hold the right kinds of values")
     r.probe(ws.probe(SENTENCE_PROBE), "your sentence shows the critter's name and health")
@@ -180,21 +186,34 @@ cases = [
     (69, False, "I'm doing OK."), (70, False, "I feel GREAT!"), (100, False, "I feel GREAT!"),
     (10, True, "Zzz..."), (90, True, "Zzz..."),
 ]
+wrong = []
 for health, is_sleepy, want in cases:
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         exec(code, {"health": health, "is_sleepy": is_sleepy, "__name__": "__main__"})
     got = out.getvalue().strip().splitlines()
-    expect(
-        got == [want, "Mood check done!"],
-        f"with health = {health} and is_sleepy = {is_sleepy}, mood.py should print "
-        f"{want!r} and then 'Mood check done!', but it printed {got!r}",
-    )
+    if got != [want, "Mood check done!"]:
+        wrong.append((health, is_sleepy, want, got))
+done_missing = [w for w in wrong if "Mood check done!" not in w[3]]
+if wrong and len(done_missing) == len(wrong) and len(done_missing) < len(cases):
+    expect(False, "'Mood check done!' only prints some of the time. It's pushed in under one "
+                  "of the blocks; move it back to the left edge, after the whole if, so it "
+                  "always runs.")
+else:
+    for health, is_sleepy, want, got in wrong[:2]:
+        shown = " / ".join(got) or "nothing"
+        expect(False, f"With health = {health} and is_sleepy = {is_sleepy}, mood.py should "
+                      f"print: {want} / Mood check done!   But it printed: {shown}")
+    if len(wrong) > 2:
+        expect(False, f"...and {len(wrong) - 2} more like that. Fix these first.")
 """
 
 
 def indented_well(ws: Workspace, r: Report, rel: str) -> bool:
     """Every block is pushed in by exactly 4 spaces (the Pythonwood's ruler)."""
+    source = ws.read(rel) or ""
+    if not any(line.rstrip().endswith(":") for line in source.splitlines()):
+        return True  # no blocks yet (before the Crossroads), so nothing to measure
     return _no_problems(
         r,
         tidy.indentation_problems(ws.read(rel) or "", rel),
@@ -224,6 +243,8 @@ def python_file(ws: Workspace, r: Report, rel: str) -> ast.Module | None:
         bad_line = _error_line(ws.read(rel) or "", detail)
         if "assert" in bad_line and "==" not in bad_line and "=" in bad_line:
             detail += "\n`assert` compares, so it needs two equals signs: `==`. One `=` stores."
+        elif "print(" in bad_line and '"' not in bad_line and "'" not in bad_line:
+            detail += '\nWords that Python should print need quotes around them: `print("Hello")`.'
         if "indent" in detail:
             detail += (
                 "\nThat's an indentation mistake. Count the spaces at the start of that "

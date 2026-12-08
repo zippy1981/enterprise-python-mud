@@ -221,6 +221,10 @@ SYNTAX_HELP = [
     ),
     ("invalid decimal literal", "A name can't start with a number (`2nd_place` → `second_place`)."),
     ("unexpected indent", "This line is pushed in, but nothing above it asks for that."),
+    (
+        "invalid syntax. Perhaps you forgot a comma?",
+        'Words that Python should print need quotes around them: `print("Hello")`.',
+    ),
     ("unindent does not match", "This line's spaces don't line up with the lines above it."),
     ("expected an indented block", "The line after one ending in `:` must be pushed in 4 spaces."),
 ]
@@ -320,3 +324,26 @@ def returns_inside_loop(tree: ast.Module) -> list[str]:
                     "with the `for`, so it runs after the loop has finished"
                 )
     return problems
+
+
+RUNTIME_HELP = [
+    (
+        "unsupported operand type(s)",
+        "One side is text (it has quotes) and the other is a number. Numbers don't have "
+        'quotes: `health = 50`, not `health = "50"`.',
+    ),
+    ("can only concatenate str", "You can't + text and a number. Use an f-string instead."),
+    (
+        "NameError",
+        "A NameError means Python doesn't know that name. Check spelling and capitals, "
+        "and words that are text need quotes around them.",
+    ),
+]
+
+
+def explain_runtime(detail: str) -> str:
+    """Add a plain-English line to an error a program stopped with."""
+    for clue, help_text in RUNTIME_HELP:
+        if clue in detail:
+            return f"{detail}\n{help_text}"
+    return detail

@@ -266,3 +266,85 @@ def test_imports_with_dots_tip_in_probes(tmp_path: Path) -> None:
     ws = Workspace(tmp_path)
     result = ws.probe("import no_such_module_here")
     assert any("joined with dots, without `.py`" in f for f in result.failures)
+
+
+# --- round 2 (Maya) ------------------------------------------------------------------------
+
+
+def test_a_choice_put_back_without_the_space_counts_as_off() -> None:
+    starter = text("trailhead_guided", "scaffold", "signpost.py")
+    right = text("trailhead_guided", "solution", "signpost.py")
+    # Maya switched a wrong choice back off as `#print(...)`, without the space.
+    wrong_line = next(line for line in starter.splitlines() if line.startswith("# print("))
+    current = right.replace(wrong_line, "#" + wrong_line[2:], 1)
+    assert current != right
+    assert guided.choice_problems(starter, right, current) == []
+
+
+def test_mood_done_line_in_the_else_gets_one_clear_message(tmp_path: Path) -> None:
+    ws = Workspace(tmp_path)
+    mood = text("crossroads", "solution", "mood.py").replace(
+        '\n\nprint("Mood check done!")', '\n    print("Mood check done!")'
+    )
+    ws.write("mood.py", mood)
+    found = failures("crossroads", ws)
+    joined = "\n".join(found)
+    assert "only prints some of the time" in joined
+    assert "['" not in joined  # no Python list syntax shown to the kid
+
+
+def test_missing_quotes_and_text_numbers_are_explained(tmp_path: Path) -> None:
+    ws = Workspace(tmp_path)
+    ws.write("hello.py", "print(Hello, Pythonwood!)\n")
+    assert any("need quotes around them" in f for f in failures("trailhead", ws))
+    assert "Numbers don't have quotes" in tidy.explain_runtime(
+        "TypeError: unsupported operand type(s) for -=: 'str' and 'int'"
+    )
+
+
+def test_the_hello_bonus_needs_a_comment_of_your_own(tmp_path: Path) -> None:
+    ws = Workspace(tmp_path)
+    starter = text("trailhead", "scaffold", "hello.py")
+    ws.write("hello.py", starter + 'print("Hello, Pythonwood!")\n')
+    report = run_check(PYTHONWOOD, "trailhead", ws)
+    bonus = next(c for c in report.items if c.optional)
+    assert not bonus.ok
+
+
+def test_no_indentation_item_before_blocks_exist(tmp_path: Path) -> None:
+    ws = Workspace(tmp_path)
+    ws.write("hello.py", '# my program\nprint("Hello, Pythonwood!")\n')
+    report = run_check(PYTHONWOOD, "trailhead", ws)
+    assert not any("pushed in" in c.description for c in report.items)
+
+
+def test_quitting_with_a_pop_up_open_does_not_hang(tmp_path: Path) -> None:
+    import asyncio
+
+    import pytest
+
+    pytest.importorskip("textual")
+    from azurath import gitcheck
+    from azurath.settings import AzurathSettings
+    from azurath.tui import AzurathApp
+
+    assert gitcheck.set_global_identity("Ada Lovelace", "ada@example.com").ok
+    app = AzurathApp(AzurathSettings(workspace=tmp_path / "proj", dungeon="pythonwood"), PYTHONWOOD)
+
+    async def quit_mid_question() -> None:
+        async with app.run_test() as pilot:
+            for _ in range(100):
+                await pilot.pause(0.05)
+                if app.question:
+                    break
+            assert app.question  # "Create it now?"
+
+    asyncio.run(quit_mid_question())
+    import time
+
+    for _ in range(100):  # the game thread was told "no" and finishes, instead of waiting forever
+        if app._pending is None:
+            break
+        time.sleep(0.05)
+    assert app._pending is None
+    assert not (tmp_path / "proj" / ".azurath").exists()  # quitting said no to "Create it now?"

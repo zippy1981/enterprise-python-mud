@@ -86,22 +86,36 @@ def choice_problems(starter: str, solution: str, current: str) -> list[str] | No
     problems: dict[str, str] = {}
     on_lines: dict[str, int] = {}  # how many choices each STEP has switched on
     right_answers: dict[str, list[str]] = {}  # each STEP's right lines
+    choices: dict[str, dict[str, bool]] = {}  # each STEP's choices: text -> is it right?
     for (i, before), (_, answer), (_, line) in zip(start, right, now, strict=True):
         on = _switched_on(before)
         step = _step_of(start_lines, i)
-        if on is not None and line in (on, _hash_removed(before)):
+        if (
+            on is not None
+            and line in (on, _hash_removed(before))
+            and not line.lstrip().startswith("#")
+        ):
             on_lines[step] = on_lines.get(step, 0) + 1
         if on is not None and answer != before:
             right_answers.setdefault(step, []).append(answer)
+        if on is not None:
+            choices.setdefault(step, {})[on.strip()] = answer != before
     for (i, before), (_, answer), (j, line) in zip(start, right, now, strict=True):
         on = _switched_on(before)
         if on is None or before == answer and line == before:
             continue  # not a choice, or a wrong choice left alone
         step = _step_of(start_lines, i)
-        if step in problems:
-            continue
+        if step in problems and not problems[step].endswith("Uncomment one choice."):
+            continue  # one message per STEP; a wrong line switched on beats "still off"
         should_be_on = answer != before
         is_on = line in (on, _hash_removed(before))
+        if line.lstrip().startswith("#"):
+            line = before  # commented out, even if the space after `#` went missing: off
+        typed = choices.get(step, {}).get(line.strip())  # another choice of this STEP?
+        if line != before and not is_on and typed is True:
+            continue  # the right answer, typed on a neighbouring line: fine
+        if line != before and not is_on and typed is False:
+            is_on, should_be_on = True, False  # a wrong choice, typed over this line
         if line != before and not is_on:
             problems[step] = (
                 f"{step}: line {j + 1} doesn't match any of the choices. Switch a choice on "
@@ -122,7 +136,7 @@ def choice_problems(starter: str, solution: str, current: str) -> list[str] | No
                 f"{step}: `{line.strip()}` (line {j + 1}) is switched on, but it isn't the "
                 f"right choice.{why}{two} Put its `#` back and try another."
             )
-        elif should_be_on and not is_on:
+        elif should_be_on and not is_on and step not in problems:
             problems[step] = f"{step}: the right line is still switched off. Uncomment one choice."
     return list(problems.values())
 
@@ -183,6 +197,10 @@ def guided_file(ws: Workspace, r: Report, room: str, rel: str, scaffold: str) ->
         problems = choice_problems(starter, dungeon.room_text(room, "solution", source), current)
         if problems is not None:  # None: changed too much to compare; the other checks say why
             r.require(not problems, "each STEP has the right line switched on", "\n".join(problems))
+            if problems:
+                return (
+                    None  # the STEP messages say exactly what to fix; the rest would only blur it
+                )
     return tree
 
 
@@ -190,7 +208,7 @@ def output_is(ws: Workspace, r: Report, rel: str, expected: list[str]) -> bool:
     run = ws.run_python(rel, timeout=20)
     got = [line.rstrip() for line in run.stdout.strip().splitlines()]
     if not run.ok:
-        detail = run.tail(6)
+        detail = tidy.explain_runtime(run.tail(6))
         if "NameError" in run.output:
             detail += (
                 "\nA NameError means Python doesn't know a name. Check that you picked the "

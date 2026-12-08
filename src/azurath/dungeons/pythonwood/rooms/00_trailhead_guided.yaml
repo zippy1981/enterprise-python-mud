@@ -33,7 +33,7 @@ pages:
     body: |
       In a **guided path** you don't write code from scratch. The practice file is
       already full of code, but most of it is **switched off** with a `#` at the
-      start of the line. (Remember, Python skips anything after a `#`.)
+      start of the line. A `#` turns a line into a **comment**: Python skips it.
 
       Each **STEP** has a few choices. Only **one** is right. Your job:
 

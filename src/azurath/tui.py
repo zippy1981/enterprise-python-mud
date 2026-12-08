@@ -184,6 +184,7 @@ class AzurathApp(App[None]):
         )
         self.busy = False
         self.question: str | None = None  # a question waiting for the player
+        self._pending: tuple[threading.Event, list[str], str] | None = None
 
     # --- layout ------------------------------------------------------------------------
 
@@ -250,10 +251,19 @@ class AzurathApp(App[None]):
             )
 
         self.question = prompt
+        self._pending = (answered, answer, prompt)
         self.call_from_thread(show)
         answered.wait()
         self.question = None
+        self._pending = None
         return answer[0]
+
+    def on_unmount(self) -> None:
+        """Quitting with a question open: say no (the safe answer), so the game can finish."""
+        if self._pending is not None:
+            answered, answer, prompt = self._pending
+            answer.append("n" if YES_NO.search(prompt) else "")
+            answered.set()
 
     def fit_output(self) -> None:
         """Draw the game's panels exactly as wide as the story pane."""

@@ -211,3 +211,5 @@ async def play(args: argparse.Namespace) -> None:
 
 if __name__ == "__main__":
     asyncio.run(play(parse()))
+    sys.stdout.flush()
+    os._exit(0)  # don't wait for a game thread that's still waiting on an unanswered pop-up

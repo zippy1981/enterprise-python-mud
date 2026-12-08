@@ -27,6 +27,9 @@ npc:
 pages:
   - title: Maths with variables
     body: |
+      Python can do sums with the numbers in your variables. Here's what each
+      sign does, using 13 acorns shared between 3:
+
       | Python | Means | `13 ? 3` gives |
       |---|---|---|
       | `+` | plus | `16` |

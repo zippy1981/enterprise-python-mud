@@ -1,6 +1,7 @@
 // The Azurath VS Code extension: the game in a side panel, next to your code.
 "use strict";
 
+const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const vscode = require("vscode");
@@ -108,6 +109,32 @@ class GameProvider {
       this.post({ type: "fatal", text: "Open your project folder first (File → Open Folder)." });
       return;
     }
+    // A folder without a saved game: the game would create its files here and commit
+    // EVERYTHING in the folder, so ask first (the game itself defaults to "no" when the
+    // folder isn't empty).
+    const answersFor = {};
+    if (!fs.existsSync(path.join(folder, ".azurath", "save.json"))) {
+      const existing = fs.readdirSync(folder).filter((name) => name !== ".azurath");
+      const detail = existing.length
+        ? `This folder already has ${existing.length} thing(s) in it (${existing.slice(0, 3).join(", ")}${existing.length > 3 ? "…" : ""}). ` +
+          "Azurath will add its own files and save everything in the folder in a git commit. " +
+          "If you're not sure, open an empty folder instead (File → Open Folder)."
+        : "Azurath will create its files in this empty folder and start a git repository.";
+      const start = "Start a game here";
+      const choice = await vscode.window.showWarningMessage(
+        `Start a new Azurath game in "${path.basename(folder)}"?`,
+        { modal: true, detail },
+        start
+      );
+      if (choice !== start) {
+        this.post({
+          type: "fatal",
+          text: "No game started. Open an empty folder for a new game, or a folder with a saved game, then press Restart.",
+        });
+        return;
+      }
+      answersFor["Create it now?"] = "y";
+    }
     const config = vscode.workspace.getConfiguration("azurath");
     const args = ["--workspace", folder];
     if (config.get("dungeon")) args.push("--dungeon", config.get("dungeon"));
@@ -125,7 +152,7 @@ class GameProvider {
       });
       return;
     }
-    await this.send({ type: "start" }, "start");
+    await this.send({ type: "start", answers_for: answersFor }, "start");
   }
 
   async run(line) {

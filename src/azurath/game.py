@@ -90,6 +90,10 @@ class Game:
                 f"not {self.dungeon.id!r}. Pick a different --workspace."
             )
         self.state = saved or PlayerState.new(self.dungeon.id, self.dungeon.start)
+        # A front end other than the terminal (azurath.session) can open files itself:
+        # given the absolute path and the workspace-relative one, it returns True if it
+        # took care of it, so no terminal editor is launched.
+        self.open_file: Callable[[Path, str], bool] | None = None
 
     @property
     def title(self) -> str:
@@ -138,7 +142,16 @@ class Game:
                 self.out.md(self.dungeon.intro)
             self.out.info(f"Your project will be created at: {self.ws.root}")
             self.out.info("(change it with --workspace PATH or the AZURATH_WORKSPACE env var)")
-            if not self.confirm("Create it now?", default=True):
+            existing = self._existing_files()
+            if existing:
+                # Starting here commits the whole folder, so never do that by default.
+                self.out.warn(
+                    f"That folder already has {len(existing)} thing(s) in it "
+                    f"({', '.join(existing[:3])}{'…' if len(existing) > 3 else ''}). Starting "
+                    "here will add the game's files and save EVERYTHING in the folder in a git "
+                    "commit. Pick an empty folder unless you're sure."
+                )
+            if not self.confirm("Create it now?", default=not existing):
                 self.out.warn("No workspace, no quests. Farewell!")
                 return False
             suggested = (git.name or "").split(" ")[0]
@@ -166,6 +179,12 @@ class Game:
             self.install_workspace_files()
         self.cmd_look("")
         return True
+
+    def _existing_files(self) -> list[str]:
+        """What's already in the workspace folder (it may be someone's other work)."""
+        if not self.ws.root.is_dir():
+            return []
+        return sorted(p.name for p in self.ws.root.iterdir() if p.name != ".azurath")
 
     def run(self) -> None:
         if not self.start():
@@ -796,6 +815,9 @@ class Game:
             starter = self.dungeon.room_file(self.room.id, "scaffold", quest.scaffold[rel])
             self.ws.write(rel, starter.read_text(encoding="utf-8"))
             self.out.info(f"(created {rel} from the quest's starter template)")
+        if self.open_file is not None and self.open_file(path, rel):
+            self.out.ok(f"opened {rel}. Save it, then `check` here.")
+            return
         choice = choose_editor(path, self.settings.editor, force=force)
         if choice is None:
             self.out.error("No editor found. Set AZURATH_EDITOR (e.g. `vim`, `nano`, `code -r`).")
@@ -835,6 +857,9 @@ class Game:
     def cmd_code(self, arg: str) -> None:
         if arg:
             self._edit(arg, force="code")
+            return
+        if self.open_file is not None and self.open_file(self.ws.root, ""):
+            self.out.ok("opened your workspace")
             return
         cli = shutil.which("code") or shutil.which("code-insiders")
         if not cli:

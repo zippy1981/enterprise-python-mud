@@ -151,6 +151,7 @@ class Session:
         width: int = 100,
         answers: Iterable[str] = (),
         open_file: Callable[[Path, str], bool] | None = None,
+        ask: Callable[[str], str] | None = None,
     ) -> None:
         settings = settings or AzurathSettings()
         self.buffer = io.StringIO()
@@ -165,6 +166,9 @@ class Session:
         )
         self.answers: deque[str] = deque(answers)
         self.prompts: list[str] = []
+        # Asks the player a question the game has mid-command (a front end shows a dialog).
+        # Without it, scripted answers are used, then each question's default.
+        self.ask = ask
         self.game = Game(
             settings,
             console=self.console,
@@ -183,9 +187,24 @@ class Session:
     def _answer(self, prompt: str) -> str:
         """Questions the game asks mid-command. Unanswered ones take their default."""
         self.prompts.append(prompt)
-        answer = self.answers.popleft() if self.answers else ""
-        self.console.print(Text.from_markup(prompt, end="") + Text(answer))
+        question = Text.from_markup(prompt, end="")
+        if self.answers:
+            answer = self.answers.popleft()
+        elif self.ask is not None:
+            answer = self.ask(question.plain.strip())
+        else:
+            answer = ""
+        self.console.print(question + Text(answer))
         return answer
+
+    def take_output(self) -> str:
+        """The output so far of the command that's running (ANSI), so it can be shown
+        before a question. The command's Result then holds only what comes after."""
+        ansi = self.buffer.getvalue()
+        self.console.export_text(clear=True)
+        self.buffer.seek(0)
+        self.buffer.truncate()
+        return ansi
 
     def _opening(self, path: Path, rel: str) -> bool:
         self._opened.append(rel)

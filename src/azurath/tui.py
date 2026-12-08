@@ -19,7 +19,9 @@ the other front ends use too.
 
 from __future__ import annotations
 
+import re
 import subprocess
+import threading
 from pathlib import Path
 
 from rich.text import Text
@@ -27,7 +29,8 @@ from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.widgets import Button, Footer, Header, Input, RichLog, Static, Tree
+from textual.screen import ModalScreen
+from textual.widgets import Button, Footer, Header, Input, Label, RichLog, Static, Tree
 
 from azurath.content import Dungeon
 from azurath.editor import choose_editor
@@ -75,6 +78,58 @@ def status_line(snap: Snapshot) -> Text:
     )
 
 
+YES_NO = re.compile(r"\s*\[(Y/n|y/N)\]\s*$")
+
+
+class QuestionScreen(ModalScreen[str]):
+    """A question the game asks mid-command ("Create it now?", "Your name for commits:")."""
+
+    DEFAULT_CSS = """
+    QuestionScreen { align: center middle; }
+    #question {
+        width: 70; height: auto; border: thick $accent; background: $surface; padding: 1 2;
+    }
+    #question Label { width: 100%; margin-bottom: 1; }
+    #question Horizontal { height: auto; }
+    #question Button { margin-right: 2; }
+    """
+
+    def __init__(self, prompt: str) -> None:
+        super().__init__()
+        match = YES_NO.search(prompt)
+        self.yes_no = match is not None
+        self.default_yes = bool(match) and match.group(1) == "Y/n"
+        self.prompt = YES_NO.sub("", prompt).strip()
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="question"):
+            yield Label(self.prompt)
+            if self.yes_no:
+                with Horizontal():
+                    yield Button(
+                        "Yes", id="yes", variant="primary" if self.default_yes else "default"
+                    )
+                    yield Button(
+                        "No", id="no", variant="default" if self.default_yes else "primary"
+                    )
+            else:
+                yield Input(placeholder="Type here, then press Enter", id="answer")
+
+    def on_mount(self) -> None:
+        if self.yes_no:
+            self.query_one("#yes" if self.default_yes else "#no", Button).focus()
+        else:
+            self.query_one("#answer", Input).focus()
+
+    @on(Button.Pressed)
+    def chose(self, event: Button.Pressed) -> None:
+        self.dismiss("y" if event.button.id == "yes" else "n")
+
+    @on(Input.Submitted, "#answer")
+    def answered(self, event: Input.Submitted) -> None:
+        self.dismiss(event.value.strip())
+
+
 class AzurathApp(App[None]):
     """The game, in panes."""
 
@@ -100,8 +155,11 @@ class AzurathApp(App[None]):
     def __init__(self, settings: AzurathSettings, dungeon: Dungeon) -> None:
         super().__init__()
         self.settings = settings
-        self.session = Session(settings, dungeon=dungeon, width=96, open_file=self.open_file)
+        self.session = Session(
+            settings, dungeon=dungeon, width=96, open_file=self.open_file, ask=self.ask_player
+        )
         self.busy = False
+        self.question: str | None = None  # a question waiting for the player
 
     # --- layout ------------------------------------------------------------------------
 
@@ -153,6 +211,25 @@ class AzurathApp(App[None]):
         self.refresh_sidebar(snap)
         if result.quit:
             self.exit()
+
+    def ask_player(self, prompt: str) -> str:
+        """Called from the worker thread: show what the command printed so far, then ask."""
+        so_far = self.session.take_output()
+        answered = threading.Event()
+        answer: list[str] = []
+
+        def show() -> None:
+            if so_far.strip():
+                self.query_one("#log", RichLog).write(Text.from_ansi(so_far.rstrip("\n")))
+            self.push_screen(
+                QuestionScreen(prompt), lambda value: (answer.append(value or ""), answered.set())
+            )
+
+        self.question = prompt
+        self.call_from_thread(show)
+        answered.wait()
+        self.question = None
+        return answer[0]
 
     def fit_output(self) -> None:
         """Draw the game's panels exactly as wide as the story pane."""
@@ -209,9 +286,21 @@ class AzurathApp(App[None]):
         tree = self.query_one("#map", Tree)
         tree.clear()
         tree.root.expand()
+        # One heading per lesson: its guided rooms come first, then the lesson room, whose
+        # zone names the lesson.
         zones: dict[str, object] = {}
+        zone_of: dict[str, str] = {}
+        waiting: list[str] = []
         for room in snap.map:
-            zone = room.zone.split(" (")[0]
+            waiting.append(room.id)
+            if not room.guided:
+                for room_id in waiting:
+                    zone_of[room_id] = room.zone
+                waiting = []
+        for room_id in waiting:  # guided rooms with no lesson room after them
+            zone_of[room_id] = next(r.zone for r in snap.map if r.id == room_id)
+        for room in snap.map:
+            zone = zone_of[room.id]
             if zone not in zones:
                 zones[zone] = tree.root.add(zone, expand=True)
             icon = "▶" if room.here else STATUS_ICONS[room.status]

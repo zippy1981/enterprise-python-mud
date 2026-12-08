@@ -24,7 +24,7 @@ def make_app(tmp_path: Path) -> AzurathApp:
 async def settle(pilot, app: AzurathApp) -> None:
     for _ in range(100):
         await pilot.pause(0.05)
-        if not app.busy and not app.workers:
+        if app.question is not None or (not app.busy and not app.workers):
             return
 
 
@@ -39,7 +39,17 @@ def test_the_tui_starts_and_runs_commands(tmp_path: Path) -> None:
     async def play() -> None:
         async with app.run_test(size=(140, 48)) as pilot:
             await settle(pilot, app)
+            # A brand-new project: the game asks its questions in pop-ups.
+            assert app.question == "Create it now? [Y/n]"
+            assert "Your project will be created at" in log_text(app)  # shown before it asks
+            await pilot.click("#yes")
+            await settle(pilot, app)
+            assert app.question and app.question.startswith("What should we call you?")
+            await pilot.press(*"Grace", "enter")
+            await settle(pilot, app)
+            assert app.question is None
             assert app.session.started
+            assert app.session.snapshot().player == "Grace"
             first_room = load_dungeon("pythonwood").ordered()[0].name
             assert first_room in log_text(app)
 

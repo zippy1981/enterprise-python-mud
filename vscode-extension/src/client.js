@@ -2,7 +2,7 @@
 // No VS Code APIs in here, so it can be tested with plain `node --test`.
 "use strict";
 
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const readline = require("node:readline");
 
 class GameClient {
@@ -20,6 +20,9 @@ class GameClient {
       cwd: options.cwd,
       env: { ...process.env, PYTHONIOENCODING: "utf-8", ...(options.env || {}) },
       stdio: ["pipe", "pipe", "pipe"],
+      // Its own process group on macOS/Linux, so dispose() can stop a wrapper like
+      // `uv run` together with the game it started.
+      detached: process.platform !== "win32",
     });
     this.ready = new Promise((resolve, reject) => {
       this._readyResolve = resolve;
@@ -30,6 +33,11 @@ class GameClient {
       this.stderr = (this.stderr + chunk.toString()).slice(-4000);
     });
     this.proc.on("error", (err) => this._fail(err));
+    // Writing after the game closed its input fails with EPIPE on the stream itself; an
+    // unhandled stream error would crash the whole extension host.
+    this.proc.stdin.on("error", (err) =>
+      this._fail(new Error(`the game stopped listening (${err.code || err.message}).\n${this.stderr}`))
+    );
     this.proc.on("exit", (code) => {
       this.exited = true;
       this._fail(new Error(`the game stopped (exit code ${code}).\n${this.stderr}`));
@@ -66,7 +74,9 @@ class GameClient {
     if (this.exited) throw new Error("the game isn't running");
     const id = this.nextId++;
     const reply = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
-    this.proc.stdin.write(JSON.stringify({ id, ...message }) + "\n");
+    this.proc.stdin.write(JSON.stringify({ id, ...message }) + "\n", (err) => {
+      if (err) this._fail(new Error(`couldn't talk to the game (${err.code || err.message})`));
+    });
     return reply;
   }
 
@@ -82,8 +92,32 @@ class GameClient {
     return this.request({ type: "snapshot" });
   }
 
+  /**
+   * Stop the game, and the program it may be running for the player.
+   *
+   * On Windows, taskkill /T stops the whole process tree. Elsewhere the game gets
+   * SIGTERM (it stops the player's program, which runs in a process group of its own,
+   * then exits), and anything still running a moment later is killed.
+   */
   dispose() {
-    if (!this.exited) this.proc.kill();
+    if (this.exited) return;
+    const pid = this.proc.pid;
+    if (process.platform === "win32") {
+      spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore" });
+      return;
+    }
+    const signalGroup = (signal) => {
+      try {
+        process.kill(-pid, signal);
+      } catch {
+        // already gone
+      }
+    };
+    signalGroup("SIGTERM");
+    const timer = setTimeout(() => {
+      if (!this.exited) signalGroup("SIGKILL");
+    }, 3000);
+    timer.unref();
   }
 }
 

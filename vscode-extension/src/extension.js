@@ -38,7 +38,10 @@ class GameProvider {
     this.context = context;
     this.view = undefined;
     this.client = undefined;
+    this.starting = undefined; // the start in progress, shared by everyone who waits for it
+    this.generation = 0; // bumped by Restart, so replies from the old game are ignored
     this.busy = false;
+    this.checkAfter = false; // a save asked for a check while a command was running
     this.diagnostics = vscode.languages.createDiagnosticCollection("azurath");
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
     this.status.command = "azurath.check";
@@ -102,12 +105,23 @@ class GameProvider {
     return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   }
 
-  async ensureStarted() {
-    if (this.client) return;
+  /** Start the game once; anyone calling while it starts waits for the same start. */
+  ensureStarted() {
+    if (!this.starting) {
+      const generation = this.generation;
+      this.starting = this.startGame(generation).then((ok) => {
+        if (!ok && generation === this.generation) this.starting = undefined; // can try again
+        return ok;
+      });
+    }
+    return this.starting;
+  }
+
+  async startGame(generation) {
     const folder = this.folder();
     if (!folder) {
       this.post({ type: "fatal", text: "Open your project folder first (File → Open Folder)." });
-      return;
+      return false;
     }
     // A folder without a saved game: the game would create its files here and commit
     // EVERYTHING in the folder, so ask first (the game itself defaults to "no" when the
@@ -131,7 +145,7 @@ class GameProvider {
           type: "fatal",
           text: "No game started. Open an empty folder for a new game, or a folder with a saved game, then press Restart.",
         });
-        return;
+        return false;
       }
       answersFor["Create it now?"] = "y";
     }
@@ -139,40 +153,57 @@ class GameProvider {
     const args = ["--workspace", folder];
     if (config.get("dungeon")) args.push("--dungeon", config.get("dungeon"));
     args.push("--width", "56"); // Rich draws panels this wide; the log scrolls sideways if needed
-    this.client = new GameClient(config.get("command"), { cwd: folder, args });
+    if (generation !== this.generation) return false; // restarted while the dialog was open
+    const client = new GameClient(config.get("command"), { cwd: folder, args });
+    this.client = client;
     try {
-      await this.client.ready;
+      await client.ready;
     } catch (err) {
-      this.client = undefined;
+      if (this.client === client) this.client = undefined;
       this.post({
         type: "fatal",
         text:
           `Couldn't start the game: ${err.message}\n` +
           "Check the azurath.command setting (it must run `python -m azurath.session`).",
       });
-      return;
+      return false;
     }
-    await this.send({ type: "start", answers_for: answersFor }, "start");
+    if (generation !== this.generation) return false;
+    return this.send({ type: "start", answers_for: answersFor }, "start");
   }
 
   async run(line) {
-    if (!this.client) await this.ensureStarted();
+    if (!(await this.ensureStarted())) return;
     if (!this.client || this.busy) return;
     await this.send({ type: "run", line }, line);
   }
 
+  /** Send one request to the current game; false if it failed or the game was replaced. */
   async send(request, label) {
+    const client = this.client;
+    const generation = this.generation;
     this.busy = true;
     this.post({ type: "busy", line: label });
     try {
-      const reply = await this.client.request(request);
+      const reply = await client.request(request);
+      if (generation !== this.generation) return false; // a reply from before Restart
       this.show(reply);
+      return !reply.result.quit;
     } catch (err) {
+      if (generation !== this.generation) return false; // the old game, stopped by Restart
       this.post({ type: "fatal", text: err.message });
-      this.client?.dispose();
-      this.client = undefined;
+      client.dispose();
+      if (this.client === client) this.client = undefined;
+      this.starting = undefined;
+      return false;
     } finally {
-      this.busy = false;
+      if (generation === this.generation) {
+        this.busy = false;
+        if (this.checkAfter) {
+          this.checkAfter = false;
+          setTimeout(() => this.run("check"), 0);
+        }
+      }
     }
   }
 
@@ -186,6 +217,7 @@ class GameProvider {
     if (result.quit) {
       this.client?.dispose();
       this.client = undefined;
+      this.starting = undefined;
     }
   }
 
@@ -224,12 +256,20 @@ class GameProvider {
     if (!this.client || !folder || !config.get("checkOnSave")) return;
     if (!doc.uri.fsPath.startsWith(folder)) return;
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => this.run("check"), 400); // one check for "Save All"
+    this.saveTimer = setTimeout(() => {
+      // One check for "Save All". If a command is running, check when it's done.
+      if (this.busy) this.checkAfter = true;
+      else this.run("check");
+    }, 400);
   }
 
   restart() {
+    this.generation += 1;
     this.client?.dispose();
     this.client = undefined;
+    this.starting = undefined;
+    this.busy = false;
+    this.checkAfter = false;
     this.diagnostics.clear();
     this.post({ type: "clear" });
     this.ensureStarted();

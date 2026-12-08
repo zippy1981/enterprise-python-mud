@@ -172,6 +172,9 @@ def main(argv: list[str] | None = None) -> int:
         game.cmd_map("")
         return 0
     if command == "check":
+        # Grading against changed dungeon files deserves the same warnings as `play`.
+        game.check_dungeon_files()
+        game.notice_dungeon_changes()
         original = game.state.room
         if args.room:
             room = game.dungeon.find_room(args.room)

@@ -84,6 +84,15 @@ def choice_problems(starter: str, solution: str, current: str) -> list[str] | No
         return None
     start_lines = starter.splitlines()
     problems: dict[str, str] = {}
+    on_lines: dict[str, int] = {}  # how many choices each STEP has switched on
+    right_answers: dict[str, list[str]] = {}  # each STEP's right lines
+    for (i, before), (_, answer), (_, line) in zip(start, right, now, strict=True):
+        on = _switched_on(before)
+        step = _step_of(start_lines, i)
+        if on is not None and line in (on, _hash_removed(before)):
+            on_lines[step] = on_lines.get(step, 0) + 1
+        if on is not None and answer != before:
+            right_answers.setdefault(step, []).append(answer)
     for (i, before), (_, answer), (j, line) in zip(start, right, now, strict=True):
         on = _switched_on(before)
         if on is None or before == answer and line == before:
@@ -96,15 +105,25 @@ def choice_problems(starter: str, solution: str, current: str) -> list[str] | No
         if line != before and not is_on:
             problems[step] = (
                 f"{step}: line {j + 1} doesn't match any of the choices. Switch a choice on "
-                "exactly as it is: just delete the `# ` (or press Ctrl+/)"
+                "exactly as it is: just delete the `# ` (or press Ctrl+/)."
             )
         elif is_on and not should_be_on:
+            why = ""
+            if line.strip().startswith("print(") and any(
+                "return" in a for a in right_answers.get(step, [])
+            ):
+                why = " `print` only shows the answer on the screen; the function must `return` it."
+            two = (
+                " Only one choice per STEP should be switched on."
+                if on_lines.get(step, 0) > 1
+                else ""
+            )
             problems[step] = (
                 f"{step}: `{line.strip()}` (line {j + 1}) is switched on, but it isn't the "
-                "right choice. Put its `#` back and try another"
+                f"right choice.{why}{two} Put its `#` back and try another."
             )
         elif should_be_on and not is_on:
-            problems[step] = f"{step}: the right line is still switched off. Uncomment one choice"
+            problems[step] = f"{step}: the right line is still switched off. Uncomment one choice."
     return list(problems.values())
 
 
@@ -133,7 +152,9 @@ def guided_file(ws: Workspace, r: Report, room: str, rel: str, scaffold: str) ->
     current = ws.read(rel) or ""
     tree, error = ws.parse(rel)
     if tree is None:
-        detail = tidy.explain_syntax(error or "")
+        raw = error or ""
+        # Guided rooms explain indentation themselves (they know which line you switched on).
+        detail = raw if "indent" in raw else tidy.explain_syntax(raw)
         strays = stray_spaces(starter, current) or badly_indented_choices(starter, current)
         if strays:
             detail += "\n" + "\n".join(strays) + "\n" + UNCOMMENT_TIP

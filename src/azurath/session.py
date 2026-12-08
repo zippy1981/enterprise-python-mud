@@ -68,7 +68,11 @@ class CapturingWorkspace(Workspace):
             self.console.print(Text(stopped_message(120), style="yellow"))
             return 124
         if proc.stdout.strip():
-            self.console.print(Text(proc.stdout.rstrip("\n")))
+            lines = proc.stdout.rstrip("\n").splitlines()
+            if len(lines) > 60:  # e.g. 700 lines of `rm '.venv/...'`: show the ends
+                hidden = len(lines) - 30
+                lines = [*lines[:20], f"… ({hidden} more lines) …", *lines[-10:]]
+            self.console.print(Text("\n".join(lines)))
         elif proc.returncode == 0:
             self.console.print(
                 Text("✔ done (it printed nothing, which means it worked)", style="green")

@@ -253,7 +253,7 @@ class Game:
                 tip = f" Did you mean `{guess[0]}`?" if guess else ""
                 if verb in SHELL_PROGRAMS:
                     shown = escape(line)
-                    tip = f" To run `{shown}` as a terminal command, put `!` in front: `!{shown}`"
+                    tip = f" To run `{shown}` as a terminal command, put `!` in front: `!{shown}`."
                 self.out.warn(f"I don't know how to '{verb}'.{tip} Type `help` for commands.")
                 return None
         self.save()
@@ -1095,7 +1095,7 @@ class Game:
         help="Run your project's tests and say whether they're green (pass) or red (fail).",
     )
     def cmd_pytest(self, arg: str) -> None:
-        args = self._args(arg) or ["-q"]
+        args = self._args(arg) or ["-q", "--tb=short"]
         self.out.say(f"[dim]$ pytest {escape(' '.join(args))}   ({self._which_python()})[/dim]")
         code = self.ws.interactive(
             [self.ws.python(), "-m", "pytest", "-p", "no:cacheprovider", *args]

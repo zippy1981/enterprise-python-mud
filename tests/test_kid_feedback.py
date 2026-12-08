@@ -238,3 +238,31 @@ def test_code_that_never_finishes_gets_a_plain_message(tmp_path: Path) -> None:
     ws.write("loop.py", "while True:\n    pass\n")
     result = ws.run_python("loop.py", timeout=1)
     assert "without finishing" in result.output and "`while` loop" in result.output
+
+
+# --- round 3 (Ben) -------------------------------------------------------------------------
+
+
+def test_print_instead_of_return_says_why() -> None:
+    starter = text("function_falls_guided", "scaffold", "stones.py")
+    right = text("function_falls_guided", "solution", "stones.py")
+    wrong = right.replace("    # print(number * 2)\n", "    print(number * 2)\n", 1)
+    problems = guided.choice_problems(starter, right, wrong)
+    assert "must `return` it" in problems[0] and "Only one choice per STEP" in problems[0]
+
+
+def test_assert_with_one_equals_gets_a_tip(tmp_path: Path) -> None:
+    ws = Workspace(tmp_path)
+    ws.write("actions.py", "def feed(h, s):\n    return min(h + s, 100)\n")
+    ws.write(
+        "tests/test_actions.py",
+        "from actions import feed\n\ndef test_feed():\n    assert feed(1, 1) = 2\n",
+    )
+    found = failures("testing_meadow", ws)
+    assert any("two equals signs" in f for f in found), found
+
+
+def test_imports_with_dots_tip_in_probes(tmp_path: Path) -> None:
+    ws = Workspace(tmp_path)
+    result = ws.probe("import no_such_module_here")
+    assert any("joined with dots, without `.py`" in f for f in result.failures)

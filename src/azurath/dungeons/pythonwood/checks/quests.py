@@ -203,6 +203,17 @@ def indented_well(ws: Workspace, r: Report, rel: str) -> bool:
     )
 
 
+def _error_line(source: str, detail: str) -> str:
+    """The source line a SyntaxError message points at ("... line 14: ...")."""
+    import re
+
+    match = re.search(r"line (\d+)", detail)
+    lines = source.splitlines()
+    if match and 0 < int(match.group(1)) <= len(lines):
+        return lines[int(match.group(1)) - 1]
+    return ""
+
+
 def python_file(ws: Workspace, r: Report, rel: str) -> ast.Module | None:
     """Like ``r.python_file``, with help for indentation errors and the 4-space rule."""
     if not r.file(ws, rel):
@@ -210,6 +221,9 @@ def python_file(ws: Workspace, r: Report, rel: str) -> ast.Module | None:
     tree, error = ws.parse(rel)
     if tree is None:
         detail = tidy.explain_syntax(error or "")
+        bad_line = _error_line(ws.read(rel) or "", detail)
+        if "assert" in bad_line and "==" not in bad_line and "=" in bad_line:
+            detail += "\n`assert` compares, so it needs two equals signs: `==`. One `=` stores."
         if "indent" in detail:
             detail += (
                 "\nThat's an indentation mistake. Count the spaces at the start of that "

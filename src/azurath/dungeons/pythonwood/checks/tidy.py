@@ -60,7 +60,8 @@ def missing_docstrings(tree: ast.Module, rel: str) -> list[str]:
         if late is not None:
             problems.append(
                 f"`{fn.name}()` in {rel} has a note on line {late.lineno}, but a docstring only "
-                f"counts as the very FIRST line under `def`. Move it up to line {fn.lineno + 1}"
+                "counts as the very FIRST line under `def`. Move it up, so it sits right "
+                f"under the `def` line (line {fn.lineno})."
             )
         else:
             problems.append(f"`{fn.name}()` in {rel} (line {fn.lineno}) has no docstring")

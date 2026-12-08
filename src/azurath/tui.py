@@ -326,6 +326,21 @@ class AzurathApp(App[None]):
         lessons: dict[str, list] = {}
         for room in snap.map:
             lessons.setdefault(zone_of[room.id], []).append(room)
+        # A room you haven't visited is open (not locked) once a finished room leads to it.
+        open_now = {
+            target
+            for r in snap.map
+            if r.status == "complete" or (r.here and not snap.quest)
+            for target in r.exits.values()
+        }
+
+        def icon_for(room) -> str:
+            if room.here:
+                return "▶"
+            if room.status == "undiscovered" and room.id in open_now:
+                return "○"
+            return STATUS_ICONS[room.status]
+
         here_node = None
         for zone, rooms in lessons.items():
             done = sum(r.status == "complete" for r in rooms)
@@ -334,7 +349,7 @@ class AzurathApp(App[None]):
                 "✔"
                 if done == len(rooms)
                 else "🔒"
-                if all(r.status == "undiscovered" for r in rooms)
+                if all(r.status == "undiscovered" and r.id not in open_now for r in rooms)
                 else "◐"
             )
             name = zone if len(zone) <= 24 else zone[:23] + "…"  # keep the count in view
@@ -344,7 +359,7 @@ class AzurathApp(App[None]):
             # Only the lesson you're in is open; the others fold away (click to open them).
             node = tree.root.add(heading, expand=current)
             for room in rooms:
-                icon = "▶" if room.here else STATUS_ICONS[room.status]
+                icon = icon_for(room)
                 label = Text.assemble(f"{icon} ", (room.name, "bold magenta" if room.here else ""))
                 leaf = node.add_leaf(label, data=room.id if room.status != "undiscovered" else None)
                 if room.here:

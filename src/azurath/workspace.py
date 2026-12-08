@@ -84,7 +84,11 @@ try:
     _main()
 except BaseException as _e:  # report, never crash silently
     _msg = "".join(_tb.format_exception_only(type(_e), _e)).strip()
-    _failures.append("Unexpected error: " + _msg + _where(_e))
+    _tip = ""
+    if isinstance(_e, ModuleNotFoundError):
+        _tip = (" (Imports name the folders and the file joined with dots, without `.py`:"
+                " `from critters.rules import MAX_HEALTH`.)")
+    _failures.append("Your code stopped with an error: " + _msg + _where(_e) + _tip)
 print("\\n{marker}" + _json.dumps(_failures))
 """
 

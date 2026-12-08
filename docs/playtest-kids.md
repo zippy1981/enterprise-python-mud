@@ -193,3 +193,44 @@ Nine rooms finished; Dad stepped in twice. The STEP messages, the `!uv` tip and 
 - Wrapped lines in the check panel line up under their own text.
 - A `!` command that prints nothing says "✔ done (it printed nothing, which means it worked)".
 - Map headings are shortened so the "1/2" count stays visible. The map shrinks to fit, so the Items box shows.
+
+## Round 3
+
+### Ben: The Practice Pen → The Backpack Burrow
+**"All six rooms can be finished by a 12-year-old with occasional help."** No room blocked, and Dad stepped in once.
+
+Messages rated *helped*, several *excellent*:
+- "…its name doesn't start with `test_`, so pytest skips it";
+- "add `rest` to the `from ... import ...` line";
+- "a docstring only counts as the very FIRST line under `def`";
+- "Python cares about capital letters… Try `import rich`";
+- the `!uv` tip;
+- the STEP messages.
+
+**Dad's note:** the Packing Porch taught `uv add rich`, but the Burrow's `fun.py` only shows `cowsay`, so Ben didn't know what to call on `rich`.
+
+**Other findings**
+- `assert feed(1, 1) = 2` gave only "invalid syntax".
+- A probe's `ModuleNotFoundError` was labelled "Unexpected error", which sounds like the game crashed, and didn't say "dots, no `.py`".
+- A wrong guided choice said *that* it's wrong but not *why* (`print` vs `return`). Two choices switched on in one STEP weren't called out.
+- In-game `pytest` collection errors printed 30 lines of `importlib` internals.
+- `!git rm -r --cached .venv` printed 726 lines into the story pane.
+- The TUI showed `**dev**` with its asterisks.
+- Barnaby's Backpack ran two lines together.
+- The map still showed 🔒 on a room whose way had opened.
+
+### Changes after round 3 (Ben)
+- **Guided messages:**
+  - The Packing Porch's example is `uv add cowsay`, matching the Burrow.
+  - A wrong `print` choice says "`print` only shows the answer on the screen; the function must `return` it".
+  - Two choices switched on in one STEP say "Only one choice per STEP should be switched on".
+  - Messages end with full stops.
+- **Errors in plain words:**
+  - `assert x = y` adds "`assert` compares, so it needs two equals signs: `==`".
+  - Probe errors say "Your code stopped with an error: …", plus "Imports name the folders and the file joined with dots, without `.py`" for `ModuleNotFoundError`.
+  - In-game `pytest` defaults to `-q --tb=short`.
+- **TUI:**
+  - Program output over 60 lines shows the first 20 and last 10 lines, with "… (N more lines) …" between.
+  - `**bold**` renders in check lines in both panes.
+  - Barnaby's Backpack is a bullet list.
+  - The map shows ○ (open) for a room you can now walk to, instead of 🔒.

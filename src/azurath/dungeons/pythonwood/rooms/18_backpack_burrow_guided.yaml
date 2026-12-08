@@ -38,7 +38,7 @@ pages:
       * `uv init --bare --no-workspace` starts your project's **packing list**,
         a file called `pyproject.toml`. `--no-workspace` means "keep this project
         on its own", so it doesn't join any bigger project around it.
-      * `uv add rich` downloads the `rich` package into **`.venv`**, your
+      * `uv add cowsay` downloads the `cowsay` package into **`.venv`**, your
         project's own **backpack** folder (a *virtual environment*). Every project
         gets its own backpack, so their packages never get mixed up.
       * `uv add --dev pytest` puts pytest in the **dev pocket**: tools you need
@@ -47,7 +47,7 @@ pages:
         Save the packing list and the receipt in git, but never the backpack:
         anyone can rebuild it with `uv sync`.
 
-      In the game, uv commands start with `!`, like `!uv add rich`.
+      In the game, uv commands start with `!`, like `!uv add cowsay`.
 
       > 🔁 **Quiz reminder:** uncomment the answer you believe in each STEP, then
       > `check`. (This file doesn't print anything, so there's no need to run it.)

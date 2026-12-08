@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from rich.console import Console, Group
 from rich.markdown import Markdown
 from rich.padding import Padding
@@ -125,4 +127,5 @@ def _inline(text: str) -> str:
     from rich.markup import escape
 
     parts = escape(text).split("`")
-    return "".join(f"[bold cyan]{p}[/bold cyan]" if i % 2 else p for i, p in enumerate(parts))
+    marked = "".join(f"[bold cyan]{p}[/bold cyan]" if i % 2 else p for i, p in enumerate(parts))
+    return re.sub(r"\*\*([^*]+)\*\*", r"[bold]\1[/bold]", marked)

@@ -269,3 +269,16 @@ def test_stopping_the_game_stops_the_program_it_is_running(tmp_path: Path) -> No
     game.wait(timeout=10)
     time.sleep(3)
     assert not late.exists()
+
+
+def test_a_check_is_only_shown_in_its_own_room(tmp_path: Path) -> None:
+    session = make_session(tmp_path)
+    session.start()
+    session.run("check")
+    first = session.snapshot()
+    assert first.last_check is not None
+    other = next(r.id for r in first.map if r.id != first.room)
+    session.game.state.visit(other)  # walk somewhere else, however it happens
+    assert session.snapshot().last_check is None and session.snapshot().check_passed is None
+    session.game.state.visit(first.room)
+    assert session.snapshot().last_check is not None

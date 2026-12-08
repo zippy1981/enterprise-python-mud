@@ -1,12 +1,30 @@
 name: Junie Workflow
 on:
   pull_request:
-    branches: [ '**' ]
+    types: [opened, synchronize, reopened]
+    branches: ['**']
 jobs:
   junie-review:
     runs-on: ubuntu-latest
+    # Junie comments on the PR, so it needs to write to pull requests (and issues,
+    # which is where PR conversation comments live).
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    env:
+      JUNIE_API_KEY: ${{ secrets.JUNIE_API_KEY }}
     steps:
-      - uses: actions/checkout@v3
-      - uses: junie/junie-action@latest
+      - name: Check the Junie API key is set
+        if: env.JUNIE_API_KEY == ''
+        run: |
+          echo "::error::Add a repository secret called JUNIE_API_KEY (Settings → Secrets and variables → Actions). Pull requests from forks don't get secrets, so Junie can't review those."
+          exit 1
+      - uses: actions/checkout@v4
         with:
-          mode: review
+          fetch-depth: 1
+      - uses: JetBrains/junie-github-action@v1
+        with:
+          junie_api_key: ${{ secrets.JUNIE_API_KEY }}
+          prompt: code-review
+          use_single_comment: 'true'

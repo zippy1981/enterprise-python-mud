@@ -1,7 +1,7 @@
 name: Junie Workflow
 on:
   pull_request:
-    branches: [ main ]
+    branches: [ '**' ]
 jobs:
   junie-review:
     runs-on: ubuntu-latest

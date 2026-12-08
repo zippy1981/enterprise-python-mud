@@ -164,6 +164,9 @@ class Session:
             no_color=not settings.color,
         )
         self.answers: deque[str] = deque(answers)
+        # Answers to particular questions, by the start of their wording ("Create it now?"),
+        # so a front end can say yes to one question without guessing the order.
+        self.answers_for: dict[str, str] = {}
         self.prompts: list[str] = []
         self.game = Game(
             settings,
@@ -183,7 +186,11 @@ class Session:
     def _answer(self, prompt: str) -> str:
         """Questions the game asks mid-command. Unanswered ones take their default."""
         self.prompts.append(prompt)
-        answer = self.answers.popleft() if self.answers else ""
+        plain = Text.from_markup(prompt).plain.strip()
+        keyed = next((a for q, a in self.answers_for.items() if plain.startswith(q)), None)
+        if keyed is None:
+            keyed = self.answers.popleft() if self.answers else ""
+        answer = keyed
         self.console.print(Text.from_markup(prompt, end="") + Text(answer))
         return answer
 
@@ -202,9 +209,12 @@ class Session:
         opened, self._opened = self._opened, []
         return Result(command, text, ansi, html, opened, quit)
 
-    def start(self, answers: Iterable[str] = ()) -> Result:
+    def start(
+        self, answers: Iterable[str] = (), answers_for: dict[str, str] | None = None
+    ) -> Result:
         """Greet the player, creating the workspace if needed (with default answers)."""
         self.answers.extend(answers)
+        self.answers_for.update(answers_for or {})
         ok = self.game.start()
         self.started = True
         return self._collect("start", quit=not ok)
@@ -300,7 +310,7 @@ def _handle(session: Session, message: dict[str, Any]) -> dict[str, Any]:
     kind = message.get("type")
     answers = message.get("answers") or []
     if kind == "start":
-        result = session.start(answers)
+        result = session.start(answers, message.get("answers_for") or {})
     elif kind == "run":
         result = session.run(str(message.get("line", "")), answers)
     elif kind == "snapshot":
@@ -314,9 +324,11 @@ def serve(session: Session, stdin: TextIO, stdout: TextIO) -> None:
     """Answer one JSON object per line on ``stdin`` with one JSON object per line.
 
     Requests: ``{"id": 1, "type": "start" | "run" | "snapshot", "line": "look",
-    "answers": ["y"]}``. Each reply has the same ``id``, plus ``result`` (the
-    command's text, ansi and html, files to open, whether the game quit) and a fresh
-    ``snapshot``. ``opened`` paths are relative to ``snapshot.workspace``.
+    "answers": ["y"], "answers_for": {"Create it now?": "y"}}``: ``answers`` are used in
+    order, ``answers_for`` answers the questions that start with each key. Each reply has
+    the same ``id``, plus ``result`` (the command's text, ansi and html, files to open,
+    whether the game quit) and a fresh ``snapshot``. ``opened`` paths are relative to
+    ``snapshot.workspace``.
     """
     stdout.write(json.dumps({"type": "ready", "protocol": PROTOCOL_VERSION}) + "\n")
     stdout.flush()

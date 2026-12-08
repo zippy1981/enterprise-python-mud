@@ -43,11 +43,28 @@ def name_problems(names: list[str]) -> list[str]:
 
 
 def missing_docstrings(tree: ast.Module, rel: str) -> list[str]:
-    return [
-        f"`{fn.name}()` in {rel} (line {fn.lineno}) has no docstring"
-        for fn in functions(tree)
-        if not ast.get_docstring(fn)
-    ]
+    problems = []
+    for fn in functions(tree):
+        if ast.get_docstring(fn):
+            continue
+        late = next(
+            (
+                n
+                for n in fn.body[1:]
+                if isinstance(n, ast.Expr)
+                and isinstance(n.value, ast.Constant)
+                and isinstance(n.value.value, str)
+            ),
+            None,
+        )
+        if late is not None:
+            problems.append(
+                f"`{fn.name}()` in {rel} has a note on line {late.lineno}, but a docstring only "
+                f"counts as the very FIRST line under `def`. Move it up to line {fn.lineno + 1}"
+            )
+        else:
+            problems.append(f"`{fn.name}()` in {rel} (line {fn.lineno}) has no docstring")
+    return problems
 
 
 def long_functions(tree: ast.Module, rel: str, limit: int = 25) -> list[str]:
@@ -256,4 +273,49 @@ def returns_only_inside_if(tree: ast.Module) -> list[str]:
                 "runs when the `if` is True. The rest of the time the function hands back "
                 "nothing (`None`). Move the `return` out to 4 spaces, under the `if`"
             )
+    return problems
+
+
+def tests_missing_prefix(tree: ast.Module, rel: str) -> list[str]:
+    """Functions in a test file that look like tests (they assert) but that pytest skips."""
+    return [
+        f"`{node.name}()` in {rel} (line {node.lineno}) has an `assert` but its name doesn't "
+        f"start with `test_`, so pytest skips it. Rename it `test_{node.name}`"
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and not node.name.startswith("test")
+        and any(isinstance(n, ast.Assert) for n in ast.walk(node))
+    ]
+
+
+def calls_in_tests(tree: ast.Module) -> set[str]:
+    """Names called inside `test_...` functions (calls elsewhere don't test anything)."""
+    names = set()
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test"):
+            for call in ast.walk(node):
+                if isinstance(call, ast.Call):
+                    func = call.func
+                    if isinstance(func, ast.Name):
+                        names.add(func.id)
+                    elif isinstance(func, ast.Attribute):
+                        names.add(func.attr)
+    return names
+
+
+def returns_inside_loop(tree: ast.Module) -> list[str]:
+    """A `return` in a loop's body (with nothing after the loop): it ends on the first go."""
+    problems = []
+    for fn in functions(tree):
+        for i, stmt in enumerate(fn.body):
+            if not isinstance(stmt, ast.For | ast.While):
+                continue
+            later_return = any(isinstance(n, ast.Return) for n in fn.body[i + 1 :])
+            direct = [n for n in stmt.body if isinstance(n, ast.Return)]
+            if direct and not later_return:
+                problems.append(
+                    f"`{fn.name}()`: the `return` on line {direct[0].lineno} is inside the loop, "
+                    "so the function stops on the very first go round. Move it out to line up "
+                    "with the `for`, so it runs after the loop has finished"
+                )
     return problems

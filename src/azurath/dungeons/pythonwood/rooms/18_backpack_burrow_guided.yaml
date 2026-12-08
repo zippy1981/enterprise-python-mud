@@ -49,8 +49,8 @@ pages:
 
       In the game, uv commands start with `!`, like `!uv add rich`.
 
-      > 🔁 **Guided path reminder:** uncomment the right line in each STEP
-      > (Ctrl+/ or Cmd+/), `python` the file, then `check`.
+      > 🔁 **Quiz reminder:** uncomment the answer you believe in each STEP, then
+      > `check`. (This file doesn't print anything, so there's no need to run it.)
   - title: Step by step
     body: |
       Your practice file is **`practice/packing_quiz.py`**. Every answer is a

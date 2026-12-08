@@ -26,26 +26,34 @@ npc:
       "`if __name__ == "__main__":` means 'only do this when the file is run'.
       When another file imports it, nothing runs by itself."
 pages:
-  - title: How a guided path works
+  - title: Loops that wait, and main()
     body: |
-      In a **guided path** you don't write code from scratch. The practice file is
-      already full of code, but most of it is **switched off** with a `#` at the
-      start of the line. (Remember, Python skips anything after a `#`.)
+      A **`while` loop** keeps going *while* something is True, like Scratch's
+      **repeat until**:
 
-      Each **STEP** has a few choices. Only **one** is right. Your job:
+      ```python
+      health = 10
+      while health > 0:          # keep going while there's health left
+          health -= 3            # this MUST change something, or it never stops!
+      ```
 
-      1. `scaffold` to get the practice file, then `edit` it
-      2. read each STEP and decide which line is right
-      3. **uncomment** that line: delete the `#` **and the space after it**
-      4. `python` the file to see what it does, then `check`
+      ⚠️ If nothing inside the loop changes, it runs forever. Press **Ctrl+C**
+      to stop a program that's stuck.
 
-      > 💡 **The quick way to uncomment:** click on the line and press
-      > **Ctrl+/** (**Cmd+/** on a Mac). Press it again to comment the line back out.
-      > Select several lines first to do them all at once.
+      Programs usually start from a function called **`main()`**, with this line
+      at the bottom of the file:
 
-      If you uncomment a wrong choice, Python will often tell you with an error.
-      That's fine! Comment it out again and try another. When you've finished, the
-      next room asks you to write the same kind of code yourself.
+      ```python
+      if __name__ == "__main__":     # "if this file was run (not imported)..."
+          main()
+      ```
+
+      `__name__` has **two underscores** each side. It's `"__main__"` when you
+      run the file with `python`, so `main()` only runs then, not when another
+      file imports it.
+
+      > 🔁 **Guided path reminder:** uncomment the right line in each STEP
+      > (Ctrl+/ or Cmd+/), `python` the file, then `check`.
   - title: Step by step
     body: |
       Your practice file is **`practice/training_ring.py`**.

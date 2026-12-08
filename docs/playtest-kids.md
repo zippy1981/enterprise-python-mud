@@ -61,5 +61,135 @@ Six rooms finished, no `solution`. Dad stepped in twice.
 - The quest says the edge `is_tired(20)` is required, but `check` treats it as a bonus.
 - The TUI showed `**dev**` with its asterisks; a 20-item checklist pushed the buttons and map off-screen; the quest box stayed "Type check…" after the quest was done.
 
-### Alex: The Lily Pad Steps → The Critter Arena
-(pending)
+### Alex: The Lily Pad Steps → The Critter Arena (the end)
+Reached the epilogue, no `solution`. Dad stepped in three times.
+
+**Dad's notes**
+1. **Looping Lagoon: `return total` indented inside the `for`.** The check said "total_health gave 30… should be 165" while ✔ "every block is pushed in by exactly 4 spaces" made Alex think his indentation was fine.
+2. **Robot Tower: a `- ` step indented 4 spaces instead of 6.** PyYAML said `expected <block end>, but found '-'`. Alex deleted the dash, and the next error pointed at a correct line.
+3. **Critter Arena: a `while` loop that never ended froze the game.** In-game `pytest` hung, and `check` sat on "The runes examine your code…" for 8+ minutes. Alex had recomputed `attack()` on dictionaries that never change.
+
+**Other findings**
+- The Lily Pad Steps quizzes lists and `for` before the Lagoon teaches them. The Robot Workshop asks what CI stands for, and where workflows live, before the Tower explains either.
+- "Run the file to see what it does" in quiz rooms, where the file prints nothing.
+- The Robot Tower hint "starts with `- ` and lines up" rendered as "-  and lines up".
+
+### Changes after round 1
+
+**Talking to the kid**
+- The TUI asks the game's questions in **pop-ups** (Yes/No buttons, or a text box). Before, they were silently answered with defaults, so git never learned the kid's name and the first save failed. Whatever the command printed so far shows first, so the kid knows what's being asked.
+- `hint` shows **one new hint**, aimed at the first STEP the last `check` failed, not the next one in order. `hints` lists the ones already seen.
+- Typing `uv add rich` (or `git`, `pip`, `mkdir`…) without `!` gets "put `!` in front: `!uv add rich`".
+- `log` with no commits says "No save points yet" instead of git's `fatal:` message.
+- "(using the game's Python; your project has no .venv yet)" became "(using the game's Python)".
+- `scaffold`'s "Next: edit …" points at the file with STEPs or TODOs, never an empty `__init__.py`.
+- Paths in output are shown relative to the project (`practice/x.py`, not a 100-character temp path).
+- The tome's "read · n/N" counts pages actually read, not where the bookmark is.
+
+**Checks that explain the real problem**
+- Guided rooms compare your file to the starter and the answer, **STEP by STEP**:
+  - "STEP 3: `is_dozen = acorns = 12` (line 33) is switched on, but it isn't the right choice";
+  - "STEP 1: the right line is still switched off";
+  - "line 16: you deleted the `#` but not the space after it".
+  - This fixes the two-answers pass and the STEP 4 blame for a STEP 1 mistake.
+- SyntaxErrors get a plain-English line ("A quote is missing its partner…", "One `=` stores a value. To ASK… use `==`").
+- Indentation errors explain themselves ("The line after one ending in `:` must be pushed in 4 spaces").
+- f-strings:
+  - `"{name}"` without the `f` is spotted ("put `f` before the first quote");
+  - the NAMES check no longer ticks ✔ when there's no f-string at all;
+  - the sentence failures have their own heading.
+- Function Falls: "your `return` on line 10 is inside the `if`, so it only runs when the `if` is True…".
+- Calls show as `feed(50, 10)`, not `feed(50, 10,)`, and "returned nothing (`None` means 'no answer')".
+- Shortcut messages use the player's own names: "`is_raining == False` asks the same question twice… just write `not is_raining`".
+- pytest `NameError: name 'rest' is not defined` adds "add `rest` to the `from ... import ...` line".
+
+**Lessons**
+- The Stepping Stones opens with **"What's a function?"** (recipe, `def`, ingredients, `return`, calling).
+- The full "How a guided path works" page is only in the first guided room; later rooms get a one-line reminder plus a page on their own topic:
+  - "What's a test?" (test, `assert`, pytest, red/green, importing what you test);
+  - "Files, folders and imports" (module, package, import, docstring, magic number);
+  - "Borrowing code with uv" (the second meaning of *package*, uv, `--no-workspace`, `.venv`, the dev pocket, the lock file).
+- The Testing Meadow says to add `rest` to the import line, and calls `is_tired(20)` a bonus, as the check does.
+- The Tidy Treehouse no longer asks for `!mkdir critters` after `scaffold` has made it.
+- Fixed:
+  - the "4 spaces between # and print" hint;
+  - "four functions" (there are five);
+  - the broken one-line `if … else` tables;
+  - Hazel's stray ```` ``` ````.
+- Explained before use: `elif`, `pass`, *string*, *snake_case*.
+- Expected output goes in a code block.
+
+**TUI**
+- Quest and Starter buttons in a tidy 4-wide grid.
+- The checklist folds done items ("✔ 5 things done"), shows only what's left, renders `code` and **bold** without the punctuation, and says "Well done! Off you go: north to …" once the quest is complete.
+- It's remembered per room between sessions.
+- The map has one heading per lesson ("◐ Functions 1/2"). Only the current lesson is open, and it scrolls to ▶ you.
+
+
+## Round 2
+
+Three new kids on the round 1 fixes. They made **at least one realistic mistake in every room** on purpose, and rated each error message.
+
+### Leo: The Stepping Stones → The Testing Meadow
+Six rooms finished; Dad stepped in once. The new messages rated *helped me fix it*:
+- "This line needs a colon";
+- "your `return` on line 9 is inside the `if`…";
+- "line 17 is indented with a TAB";
+- "STEP 2: `print(basket + picked)` … isn't the right choice";
+- "add `rest` to the `from ... import ...` line".
+
+**Dad's note:** a test called `describe_says_name_and_health` (no `test_`) got ✔ "there are tests for describe", but pytest never ran it, so Grizzle got through and Leo couldn't see why.
+
+**Other findings**
+- **Stepping Stones gave ✔ for `print` instead of `return`.** Leo had also deleted a `pass` line, so the files no longer lined up and the STEP comparison quietly passed.
+- A 2-space choice gave "unexpected indent" at the `pass` below it, not at the line Leo changed.
+- Friendly messages were buried under 20–25 lines of raw pytest output, and "returned None" was repeated about 7 times.
+- The Testing Meadow's examples used `== True`, one room after the Shortcut Trail said not to.
+- The button said "Starter", but every message says `scaffold`. It stayed enabled in rooms with no starter files.
+
+### Priya: The Sorting Shed → The Training Ring
+Nine rooms finished; Dad stepped in twice. The STEP messages, the `!uv` tip and the "Change `from actions import ...` to `from critters.actions import ...`" message all *helped*.
+
+**Dad's notes**
+1. **"`rest()` has no docstring": "It DOES have one!"** It was on the line after `return`.
+2. **Robot Tower: two steps written without their `- `.** PyYAML said "found '?'". Once the YAML was valid, the duplicate `uses:` had silently replaced the checkout step, and the check said the checkout was missing.
+3. The Lily Pad Steps, Robot Workshop and Training Ring quiz lists/`for`, CI/`.github/workflows` and `while`/`__name__` before teaching them.
+
+**Other findings**
+- `import Cowsay` got ✔ "imports a package you borrowed" next to ✘ "No module named 'Cowsay'".
+- Forgetting to uncomment `main()` gave "look for a choice with the right number of spaces".
+- `!git mv` prints nothing, so it isn't clear whether it worked.
+- Map headings lost their counts off the right edge, and the Items box was cut off.
+
+### Changes after Alex (round 1) and round 2
+
+**Checks and messages**
+- **Code that never finishes is stopped, in plain words.** "Your code ran for 20 seconds without finishing… Is there a `while` loop that never ends? Check that the thing it tests changes each time round." pytest inside `check` stops after 60 s, each Grizzle run after 60 s, and programs in the TUI after 120 s. The Arena also suggests changing health variables, not re-running `attack()`.
+- **Guided rooms line files up even when a `pass` or blank line was deleted.** If the files can't be lined up, the STEP item is left out rather than ticked. A choice line that was edited by hand is called out.
+- A choice pushed in by 2 or 3 spaces is named by its own line number. "Expected an indented block" now asks whether the line under the `:` is still switched off.
+- In guided output, "`None` means a function handed nothing back. Did a STEP use `print` where it should `return`?"
+- Each function's wrong answer is reported once, not once per test value.
+- pytest output in `check`:
+  - the plain-English line comes first;
+  - then only the failure locations, the `E` lines and the score;
+  - no captured output or dividers.
+- Test files:
+  - tests that `assert` but don't start with `test_` get "…so pytest skips it. Rename it `test_…`";
+  - "there are tests for…" only counts calls inside real tests.
+- Late docstrings: "`rest()` has a note on line 28, but a docstring only counts as the very FIRST line under `def`. Move it up".
+- `return` inside a loop: "the `return` on line 9 is inside the loop, so the function stops on the very first go round" (Lagoon and Arena).
+- Robot Tower YAML errors come first in plain words. "Two 'uses' lines ended up in the same step… Each step starts with its own `- `" and "the spaces don't line up. Every step's `- ` must start in the same column as `- uses: actions/checkout@v4`" come before the parser's message. Duplicate keys are now an error instead of silently replacing a step.
+- `import Cowsay` gets "Python cares about capital letters… Try `import cowsay`".
+
+**Lessons**
+- The Lily Pad Steps opens with "Lists and loops", the Robot Workshop with "Save points and robots" (commit, push, CI, YAML, `.github/workflows`), and the Training Ring with "Loops that wait, and main()" (`while`, Ctrl+C, `__name__`).
+- Quiz rooms say "this file doesn't print anything, so there's no need to run it". The Practice Pen says `pytest practice`.
+- The Testing Meadow's examples and starter use `assert is_tired(19)` and `assert not is_tired(20)`.
+- The Robot Tower dash hint is reworded so it renders properly.
+
+**TUI and game**
+- `read` after the last page says "That was the last page (3/3). `read 1` starts again…" instead of silently starting over.
+- The **Scaffold** button (was "Starter") is greyed out when a quest has no starter files.
+- Wrapped lines in the check panel line up under their own text.
+- A `!` command that prints nothing says "✔ done (it printed nothing, which means it worked)".
+- Map headings are shortened so the "1/2" count stays visible. The map shrinks to fit, so the Items box shows.

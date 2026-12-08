@@ -13,7 +13,8 @@ import sys
 
 import yaml
 
-from azurath.checks import Report, calls, checks_for, has_main_guard
+from azurath import yamlstrict
+from azurath.checks import Report, checks_for, has_main_guard
 from azurath.checks.pyproject import dev_deps, load_pyproject, runtime_deps
 from azurath.checks.testing import mutation_survives, run_pytest, stub_out, test_functions
 from azurath.dungeons.pythonwood.checks import tidy
@@ -47,6 +48,7 @@ def _stub_gnomes(ws: Workspace, r: Report, test_file: str, module: str, names: l
 
 
 def _enough_tests(r: Report, tree: ast.Module, rel: str, minimum: int) -> None:
+    _no_problems(r, tidy.tests_missing_prefix(tree, rel), "every test's name starts with `test_`")
     found = test_functions(tree)
     r.require(
         len(found) >= minimum,
@@ -272,13 +274,16 @@ cases = [
     ("is_tired", (10,), True), ("is_tired", (19,), True), ("is_tired", (20,), False), ("is_tired", (75,), False),
 ]
 cases += {extra}
+failed = set()  # one message per function is plenty
 for fn, args, want in cases:
-    if not callable(getattr(mod, fn, None)):
+    if not callable(getattr(mod, fn, None)) or fn in failed:
         continue
     got = call(fn, *args)
     shown = fn + "(" + ", ".join(map(repr, args)) + ")"
-    if got is not None:
-        expect(got == want, f"`{{shown}}` returned {{got!r}}, but it should be {{want!r}}")
+    if got is None:
+        failed.add(fn)
+    elif not expect(got == want, f"`{{shown}}` returned {{got!r}}, but it should be {{want!r}}"):
+        failed.add(fn)
 """
 
 REST_CASES = (
@@ -383,7 +388,7 @@ def testing_meadow(ws: Workspace, r: Report) -> None:
     if tree is None:
         return
     _enough_tests(r, tree, rel, 5)
-    called = {c.split(".")[-1] for c in calls(tree)}  # real calls, not words in comments
+    called = tidy.calls_in_tests(tree)  # calls inside test_ functions, not elsewhere
     untested = [name for name in ("feed", "describe", "is_tired", "rest") if name not in called]
     r.require(
         not untested,
@@ -538,6 +543,14 @@ def backpack_burrow(ws: Workspace, r: Report) -> None:
             "`fun.py` imports a package you borrowed",
             "Add `import cowsay` (or your package) at the top.",
         )
+        capitals = sorted(name for name in outside if name != name.lower())
+        if capitals:
+            r.require(
+                False,
+                "the import's spelling matches the package",
+                f"`import {capitals[0]}`: Python cares about capital letters, and package names "
+                f"are almost always lowercase. Try `import {capitals[0].lower()}`.",
+            )
         run = ws.run([str(venv), "fun.py"])
         r.require(
             run.ok and run.stdout.strip(),
@@ -591,6 +604,7 @@ def looping_lagoon(ws: Workspace, r: Report) -> None:
     tree = python_file(ws, r, rel)
     if tree is None:
         return
+    _no_problems(r, tidy.returns_inside_loop(tree), "every loop finishes before its `return`")
     r.probe(
         ws.probe(TEAM_PROBE), "`total_health`, `strongest` and `roll_call` give the right answers"
     )
@@ -628,6 +642,38 @@ def looping_lagoon(ws: Workspace, r: Report) -> None:
 # --- 9. Robot Tower -------------------------------------------------------------------
 
 
+def explain_yaml(error: yaml.YAMLError | None, raw: str) -> str:
+    """Plain words first for the YAML mistakes kids make, then the parser's own message."""
+    mark = getattr(error, "problem_mark", None)
+    where = f"Line {mark.line + 1}: " if mark is not None else ""
+    if "duplicate key" in raw:
+        key = raw.split("duplicate key", 1)[1].split()[0]
+        friendly = (
+            f"{where}two {key} lines ended up in the same step, so the second one would "
+            "quietly replace the first. Each step starts with its own `- `, like "
+            "`- uses: ...` or `- run: ...`."
+        )
+    elif any(
+        clue in raw
+        for clue in (
+            "expected <block end>",
+            "mapping values are not allowed",
+            "found '?'",
+            "did not find expected",
+        )
+    ):
+        friendly = (
+            f"{where}the spaces at the start of a line don't line up. Every step's `- ` must "
+            "start in the same column as the `- uses: actions/checkout@v4` line, and a step's "
+            "other lines (like `with:`) line up under the word after its `- `."
+        )
+    elif "\t" in raw or "tab" in raw:
+        friendly = f"{where}YAML only allows spaces at the start of a line, never tabs."
+    else:
+        friendly = f"{where}check the spaces at the start of each line (spaces, not tabs)."
+    return f"{friendly}\n(The YAML reader said: {raw.split(': ', 1)[-1]})"
+
+
 def _workflow(ws: Workspace) -> str | None:
     for rel in (".github/workflows/tests.yml", ".github/workflows/tests.yaml"):
         if ws.exists(rel):
@@ -642,11 +688,10 @@ def robot_tower(ws: Workspace, r: Report) -> None:
     if not r.require(rel is not None, "`.github/workflows/tests.yml` exists", "Try `scaffold`."):
         return
     try:
-        workflow = yaml.safe_load(ws.read(rel) or "")
-    except yaml.YAMLError as exc:
-        r.require(
-            False, f"`{rel}` is valid YAML", f"Check your indentation (spaces, not tabs).\n{exc}"
-        )
+        workflow = yamlstrict.load(ws.read(rel) or "", source=rel)
+    except yamlstrict.StrictYAMLError as exc:
+        cause = exc.__cause__ if isinstance(exc.__cause__, yaml.YAMLError) else None
+        r.require(False, f"`{rel}` is valid YAML", explain_yaml(cause, str(exc)))
         return
     if not r.require(isinstance(workflow, dict), f"`{rel}` is valid YAML"):
         return
@@ -727,12 +772,16 @@ def critter_arena(ws: Workspace, r: Report) -> None:
     tree = python_file(ws, r, rel)
     if tree is None:
         return
+    _no_problems(r, tidy.returns_inside_loop(tree), "every loop finishes before its `return`")
     result = ws.probe(BATTLE_PROBE, timeout=20)
-    if result.crashed and "timed out" in result.output:
+    if result.crashed and "without finishing" in result.output:
         r.require(
             False,
             "the battle finishes",
-            "`winner` never stopped. Is there a while loop that can run forever?",
+            "`winner` never stopped. Is there a `while` loop that can run forever? Check that "
+            "the health it tests really goes down each time round: keep it in variables and "
+            "change those (a helper like `hit(health, power)` helps), because `attack()` on "
+            "critters that never change gives the same answer forever.",
         )
     else:
         r.probe(result, "`attack` and `winner` follow the battle rules")

@@ -50,6 +50,16 @@ Every commit in this repository is a quest you completed.
 
 PROBE_MARKER = "@@AZURATH@@"
 
+
+def stopped_message(seconds: float) -> str:
+    """What to tell the player when their code ran too long and was stopped."""
+    return (
+        f"Your code ran for {seconds:.0f} seconds without finishing, so it was stopped. "
+        "Is there a `while` loop that never ends? Check that the thing it tests changes "
+        "each time round the loop."
+    )
+
+
 PROBE_TEMPLATE = """\
 import json as _json, sys as _sys, traceback as _tb, os as _os
 _sys.path.insert(0, _os.getcwd())
@@ -299,7 +309,7 @@ class Workspace:
         except FileNotFoundError:
             return RunResult(127, "", f"command not found: {args[0]}")
         except subprocess.TimeoutExpired:
-            return RunResult(124, "", f"timed out after {timeout:.0f}s: {' '.join(args)}")
+            return RunResult(124, "", stopped_message(timeout))
         return RunResult(proc.returncode, proc.stdout, proc.stderr)
 
     def run_python(

@@ -46,7 +46,7 @@ pages:
         When you write a new function, add it to that line too!
 
       > 🔁 **Guided path reminder:** uncomment the right line in each STEP
-      > (Ctrl+/ or Cmd+/), `python` the file, then `check`.
+      > (Ctrl+/ or Cmd+/), run the tests with `pytest practice`, then `check`.
   - title: Step by step
     body: |
       Your practice file is **`practice/test_practice_pen.py`**. Do the STEPs

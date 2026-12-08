@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from rich.console import Console, Group
 from rich.markdown import Markdown
+from rich.padding import Padding
 from rich.panel import Panel
 from rich.rule import Rule
 from rich.syntax import Syntax
@@ -102,7 +103,8 @@ class Renderer:
             )
             if item.detail and not item.ok:
                 for detail_line in item.detail.strip().splitlines()[:25]:
-                    lines.append(Text("     " + detail_line, style="dim"))
+                    # Padding, not leading spaces, so long lines wrap under their own text.
+                    lines.append(Padding(Text(detail_line, style="dim"), (0, 0, 0, 5)))
         verdict = (
             Text(" QUEST COMPLETE ", style="bold black on green")
             if report.passed

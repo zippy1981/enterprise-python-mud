@@ -555,8 +555,14 @@ class Game:
             index = max(1, last - 1)
         elif arg in {"again", "this"}:
             index = max(1, last)
+        elif last >= len(room.pages):
+            self.out.info(
+                f"That was the last page ({len(room.pages)}/{len(room.pages)}). `read 1` starts "
+                "again from the beginning, or `quest` shows your task."
+            )
+            return
         else:
-            index = last + 1 if last < len(room.pages) else 1
+            index = last + 1
         if not 1 <= index <= len(room.pages):
             self.out.warn(f"The tome has pages 1-{len(room.pages)}.")
             return

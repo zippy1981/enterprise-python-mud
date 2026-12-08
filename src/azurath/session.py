@@ -36,7 +36,7 @@ from azurath.checks import Report
 from azurath.content import Dungeon, Room, load_dungeon
 from azurath.game import QUIT, Game
 from azurath.settings import AzurathSettings
-from azurath.workspace import Workspace
+from azurath.workspace import Workspace, stopped_message
 
 PROTOCOL_VERSION = 1
 
@@ -60,15 +60,19 @@ class CapturingWorkspace(Workspace):
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=300,
+                timeout=120,
             )
         except FileNotFoundError:
             return 127
         except subprocess.TimeoutExpired:
-            self.console.print(Text("(stopped after 5 minutes)", style="yellow"))
+            self.console.print(Text(stopped_message(120), style="yellow"))
             return 124
-        if proc.stdout:
+        if proc.stdout.strip():
             self.console.print(Text(proc.stdout.rstrip("\n")))
+        elif proc.returncode == 0:
+            self.console.print(
+                Text("✔ done (it printed nothing, which means it worked)", style="green")
+            )
         return proc.returncode
 
 
@@ -121,6 +125,7 @@ class Snapshot:
     quest: str | None
     quest_brief: str | None
     quest_done: bool
+    scaffold: list[str]  # the quest's starter files (empty: nothing to scaffold)
     exits: list[Exit]
     map: list[MapRoom]
     inventory: list[str]
@@ -344,6 +349,7 @@ class Session:
             quest=room.quest.title if room.quest else None,
             quest_brief=room.quest.brief if room.quest else None,
             quest_done=game.quest_done(room),
+            scaffold=list(room.quest.scaffold) if room.quest else [],
             exits=exits,
             map=rooms,
             inventory=list(state.inventory),

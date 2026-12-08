@@ -140,3 +140,101 @@ def test_scaffold_points_at_the_file_with_the_work(make_player) -> None:
     game.state.visit(room.id)
     out = player("scaffold")
     assert "Next: `edit" in out and "__init__.py`" not in out.split("Next:")[1]
+
+
+# --- round 2 (Leo) -------------------------------------------------------------------------
+
+
+def test_print_instead_of_return_is_caught_even_with_pass_deleted() -> None:
+    """Leo switched on `print` and deleted the `pass`, so the files no longer lined up."""
+    starter = text("function_falls_guided", "scaffold", "stones.py")
+    right = text("function_falls_guided", "solution", "stones.py")
+    wrong = right.replace("    # print(number * 2)\n", "    print(number * 2)\n", 1)
+    wrong = wrong.replace("    return number * 2\n    pass\n", "    # return number * 2\n", 1)
+    assert wrong.count("\n") == right.count("\n") - 1
+    problems = guided.choice_problems(starter, right, wrong)
+    assert problems and problems[0].startswith("STEP 1") and "print(number * 2)" in problems[0]
+
+
+def test_a_two_space_choice_is_named() -> None:
+    starter = "def shout(word):\n#   return word.upper()\n    pass\n"
+    current = "def shout(word):\n  return word.upper()\n    pass\n"
+    found = guided.badly_indented_choices(starter, current)
+    assert found and found[0].startswith("line 2 is pushed in by 2 spaces")
+
+
+def test_tests_without_the_test_prefix_are_spotted() -> None:
+    tree = ast.parse(
+        "def describe_works():\n    assert describe('a', 1)\n\n"
+        "def test_feed():\n    assert feed(1, 1) == 2\n\n"
+        "def helper():\n    return 1\n"
+    )
+    found = tidy.tests_missing_prefix(tree, "tests/test_actions.py")
+    assert len(found) == 1 and "describe_works" in found[0]
+    assert tidy.calls_in_tests(tree) == {"feed"}  # describe isn't really tested
+
+
+def test_pytest_output_is_trimmed_to_what_matters() -> None:
+    from azurath.checks.testing import _pytest_summary
+
+    output = "\n".join(
+        [
+            "=" * 20,
+            "Captured stdout call",
+            "5",
+            "tests/test_a.py:3: in test_x",
+            "E   assert 1 == 2",
+            "FAILED tests/test_a.py::test_x",
+            "=== 1 failed, 2 passed ===",
+        ]
+    )
+    lines = _pytest_summary(output, "fallback")
+    assert "Captured stdout call" not in lines and "E   assert 1 == 2" in lines
+    assert lines[-1] == "1 failed, 2 passed"
+
+
+# --- round 2 (Priya, Alex) -----------------------------------------------------------------
+
+
+def test_a_docstring_below_other_lines_is_explained() -> None:
+    tree = ast.parse('def rest(e, h):\n    return e\n    """Sleep a while."""\n')
+    found = tidy.missing_docstrings(tree, "critters/actions.py")
+    assert "very FIRST line" in found[0] and "line 3" in found[0]
+
+
+def test_a_return_inside_a_loop_is_explained() -> None:
+    tree = ast.parse(
+        "def total(team):\n    t = 0\n    for c in team:\n        t += 1\n        return t\n"
+    )
+    found = tidy.returns_inside_loop(tree)
+    assert found and "inside the loop" in found[0]
+    ok = ast.parse(
+        "def total(team):\n    t = 0\n    for c in team:\n        t += 1\n    return t\n"
+    )
+    assert tidy.returns_inside_loop(ok) == []
+
+
+def test_yaml_mistakes_are_explained_in_plain_words() -> None:
+    import yaml
+
+    from azurath import yamlstrict
+    from azurath.dungeons.pythonwood.checks.quests import explain_yaml
+
+    def explain(source: str) -> str:
+        try:
+            yamlstrict.load(source, "tests.yml")
+        except yamlstrict.StrictYAMLError as exc:
+            cause = exc.__cause__ if isinstance(exc.__cause__, yaml.YAMLError) else None
+            return explain_yaml(cause, str(exc))
+        raise AssertionError("expected a YAML error")
+
+    steps = "on: push\njobs:\n  t:\n    steps:\n      - uses: a\n"
+    assert "its own `- `" in explain(steps + "        uses: b\n")
+    assert "same column" in explain(steps + "    - uses: b\n")
+
+
+def test_code_that_never_finishes_gets_a_plain_message(tmp_path: Path) -> None:
+    ws = Workspace(tmp_path)
+    ws.write("loop.py", "while True:\n    pass\n")
+    result = ws.run_python("loop.py", timeout=1)
+    assert "without finishing" in result.output and "`while` loop" in result.output

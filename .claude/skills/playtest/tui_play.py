@@ -8,7 +8,7 @@ last. Each ACTION is one of:
 
     look                 type a command into the command box and press Enter
     "edit hello.py"      (quote commands with spaces)
-    @check               press a sidebar button: @look @read @talk @hint @check
+    @check               press a sidebar button: @look @read @talk @quest @scaffold @hint @check
     @go:north            press an exit button
     @map:<room id>       click a room on the map
     key:f5               press a key (f5 check, f2 hint, f3 read)
@@ -180,9 +180,13 @@ async def play(args: argparse.Namespace) -> None:
             print(f"\n[the editor would open {rel} now: edit {settings.workspace / rel} yourself]")
         print("\n" + "=" * 30 + " sidebar " + "=" * 30)
         console = Console(width=60, color_system=None, file=sys.stdout)
-        for wid in ("#status", "#quest"):
-            console.print(app.query_one(wid).render())
-            console.print()
+        from azurath.tui import quest_panel, status_line
+
+        snap = app.session.snapshot()
+        console.print(status_line(snap))  # the same Text the sidebar shows, wrapped not clipped
+        console.print()
+        console.print(quest_panel(snap))
+        console.print()
         exits = [
             f"[{b.label}{' (greyed out)' if b.disabled else ''}]"
             for b in app.query("#exits Button")

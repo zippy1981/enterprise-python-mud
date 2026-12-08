@@ -70,7 +70,7 @@ def test_auto_commit_can_be_disabled(make_player) -> None:
     assert "my message" in player.game.ws.git("log", "--oneline").stdout
 
 
-def test_reading_pages_advances_and_wraps(make_player) -> None:
+def test_reading_pages_advances_and_stops_at_the_end(make_player) -> None:
     player = make_player()
     pages = player.game.room.pages
     assert pages[0].title in player("read")
@@ -78,7 +78,9 @@ def test_reading_pages_advances_and_wraps(make_player) -> None:
     assert pages[0].title in player("read back")
     assert pages[3].title in player("read 4")
     assert "last page" in player("read 4")
-    assert pages[0].title in player("read")  # wraps around after the last page
+    out = player("read")  # after the last page it says so, rather than starting again
+    assert "That was the last page" in out and pages[0].title not in out
+    assert pages[0].title in player("read 1")
     assert "The tome has pages" in player("read 99")
 
 

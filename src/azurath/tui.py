@@ -43,7 +43,7 @@ COMMON = [
     ("read", "Read"),
     ("talk", "Talk"),
     ("quest", "Quest"),
-    ("scaffold", "Starter"),
+    ("scaffold", "Scaffold"),
     ("hint", "Hint"),
     ("check", "Check"),
 ]
@@ -167,7 +167,7 @@ class AzurathApp(App[None]):
     .card { border: round $secondary; padding: 0 1; height: auto; }
     #exits Button, #actions Button { min-width: 8; margin-right: 1; }
     #exits, #actions { height: auto; layout: grid; grid-size: 4; grid-gutter: 0 1; }
-    #map { height: 16; border: round $secondary; }
+    #map { height: auto; max-height: 20; border: round $secondary; }
     """
     BINDINGS = [
         Binding("ctrl+q", "quit", "Quit"),
@@ -297,6 +297,7 @@ class AzurathApp(App[None]):
         self.sub_title = f"{snap.dungeon_name} · {snap.room_name}"
         self.query_one("#status", Static).update(status_line(snap))
         self.query_one("#quest", Static).update(quest_panel(snap))
+        self.query_one("#do-scaffold", Button).disabled = not snap.scaffold
 
         exits = self.query_one("#exits", Horizontal)
         exits.remove_children()
@@ -336,8 +337,9 @@ class AzurathApp(App[None]):
                 if all(r.status == "undiscovered" for r in rooms)
                 else "◐"
             )
+            name = zone if len(zone) <= 24 else zone[:23] + "…"  # keep the count in view
             heading = Text.assemble(
-                f"{mark} ", (zone, "bold" if current else ""), f"  {done}/{len(rooms)}"
+                f"{mark} ", (name, "bold" if current else ""), f"  {done}/{len(rooms)}"
             )
             # Only the lesson you're in is open; the others fold away (click to open them).
             node = tree.root.add(heading, expand=current)

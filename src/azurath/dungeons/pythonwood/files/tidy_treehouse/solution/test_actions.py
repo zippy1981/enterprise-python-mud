@@ -15,11 +15,11 @@ def test_describe_says_name_and_health():
 
 
 def test_low_energy_is_tired():
-    assert is_tired(10) == True
+    assert is_tired(10)
 
 
 def test_exactly_20_energy_is_not_tired():
-    assert is_tired(20) == False
+    assert not is_tired(20)
 
 
 def test_rest_adds_10_energy_per_hour():

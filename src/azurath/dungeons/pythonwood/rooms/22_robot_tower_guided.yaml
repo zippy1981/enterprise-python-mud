@@ -25,26 +25,19 @@ npc:
       "CI means a robot runs all your tests every time you push your code, so
       nobody can forget."
 pages:
-  - title: How a guided path works
+  - title: Save points and robots
     body: |
-      In a **guided path** you don't write code from scratch. The practice file is
-      already full of code, but most of it is **switched off** with a `#` at the
-      start of the line. (Remember, Python skips anything after a `#`.)
+      * A **commit** is a **save point** of your whole project. git keeps every
+        one, so you can always go back.
+      * **Pushing** sends your commits up to GitHub, so they're saved online too.
+      * **CI** stands for **Continuous Integration**: a robot that runs all your
+        tests every time you push, so a broken change gets spotted straight away.
+      * You give the robot its instructions in a **workflow** file, written in
+        **YAML** (a tidy way of writing settings, using spaces and `-` for lists).
+        Workflow files live in a special folder: **`.github/workflows/`**.
 
-      Each **STEP** has a few choices. Only **one** is right. Your job:
-
-      1. `scaffold` to get the practice file, then `edit` it
-      2. read each STEP and decide which line is right
-      3. **uncomment** that line: delete the `#` **and the space after it**
-      4. `python` the file to see what it does, then `check`
-
-      > 💡 **The quick way to uncomment:** click on the line and press
-      > **Ctrl+/** (**Cmd+/** on a Mac). Press it again to comment the line back out.
-      > Select several lines first to do them all at once.
-
-      If you uncomment a wrong choice, Python will often tell you with an error.
-      That's fine! Comment it out again and try another. When you've finished, the
-      next room asks you to write the same kind of code yourself.
+      > 🔁 **Quiz reminder:** uncomment the answer you believe in each STEP, then
+      > `check`. (This file doesn't print anything, so there's no need to run it.)
   - title: Step by step
     body: |
       Your practice file is **`practice/robot_quiz.py`**. Read each question

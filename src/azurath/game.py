@@ -142,7 +142,16 @@ class Game:
                 self.out.md(self.dungeon.intro)
             self.out.info(f"Your project will be created at: {self.ws.root}")
             self.out.info("(change it with --workspace PATH or the AZURATH_WORKSPACE env var)")
-            if not self.confirm("Create it now?", default=True):
+            existing = self._existing_files()
+            if existing:
+                # Starting here commits the whole folder, so never do that by default.
+                self.out.warn(
+                    f"That folder already has {len(existing)} thing(s) in it "
+                    f"({', '.join(existing[:3])}{'…' if len(existing) > 3 else ''}). Starting "
+                    "here will add the game's files and save EVERYTHING in the folder in a git "
+                    "commit. Pick an empty folder unless you're sure."
+                )
+            if not self.confirm("Create it now?", default=not existing):
                 self.out.warn("No workspace, no quests. Farewell!")
                 return False
             suggested = (git.name or "").split(" ")[0]
@@ -170,6 +179,12 @@ class Game:
             self.install_workspace_files()
         self.cmd_look("")
         return True
+
+    def _existing_files(self) -> list[str]:
+        """What's already in the workspace folder (it may be someone's other work)."""
+        if not self.ws.root.is_dir():
+            return []
+        return sorted(p.name for p in self.ws.root.iterdir() if p.name != ".azurath")
 
     def run(self) -> None:
         if not self.start():

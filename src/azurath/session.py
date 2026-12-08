@@ -318,6 +318,7 @@ class Session:
         self._open_file = open_file
         self.game.open_file = self._opening
         self.last_report: Report | None = None
+        self.last_report_room: str | None = None  # the room it's about
         self.started = False
         self.quit = False  # the game ended (or never started): nothing more runs
 
@@ -394,6 +395,7 @@ class Session:
             self._forget_answers()
         if isinstance(result, Report):
             self.last_report = result
+            self.last_report_room = self.game.room.id
         if result is QUIT:
             self.quit = True
         return self._collect(line, quit=result is QUIT)
@@ -447,7 +449,7 @@ class Session:
             )
             for direction, target in room.exits.items()
         ]
-        report = self.last_report
+        report = self.last_report if self.last_report_room == room.id else None
         return Snapshot(
             protocol=PROTOCOL_VERSION,
             dungeon=dungeon.id,

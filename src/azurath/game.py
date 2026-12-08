@@ -1090,7 +1090,7 @@ class Game:
             self.out.warn("Run which file? e.g. `python hello.py`")
             return
         self.out.say(f"[dim]$ python {escape(arg)}   ({self._which_python()})[/dim]")
-        code = self.ws.interactive([self.ws.python(), *args])
+        code = self.ws.interactive([self.ws.python(), *args], timeout=30)
         if code in STOPPED_CODES:
             self.out.warn("You stopped your program with Ctrl+C. You're still in the game.")
         elif code:
@@ -1104,12 +1104,16 @@ class Game:
         help="Run your project's tests and say whether they're green (pass) or red (fail).",
     )
     def cmd_pytest(self, arg: str) -> None:
-        args = self._args(arg) or ["-q", "--tb=short"]
+        args = self._args(arg) or ["-v", "--tb=short"]  # -v names each test as it runs
         self.out.say(f"[dim]$ pytest {escape(' '.join(args))}   ({self._which_python()})[/dim]")
         code = self.ws.interactive(
-            [self.ws.python(), "-m", "pytest", "-p", "no:cacheprovider", *args]
+            [self.ws.python(), "-m", "pytest", "-p", "no:cacheprovider", *args], timeout=30
         )
-        if code == 0:
+        if code == 124:
+            self.out.warn(
+                "The test that never finished is the one after the last PASSED line above."
+            )
+        elif code == 0:
             self.out.ok("GREEN: every test passed.")
         elif code == 1:
             self.out.warn("RED: some tests failed. Read the first failure above and fix one thing.")

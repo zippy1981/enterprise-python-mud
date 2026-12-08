@@ -419,8 +419,11 @@ class Workspace:
             return [shell, "/c", command]
         return [shell, "-c", command]
 
-    def interactive(self, argv: list[str]) -> int:
-        """Run a command attached to the real terminal (editors, shells, pytest output)."""
+    def interactive(self, argv: list[str], timeout: float | None = None) -> int:
+        """Run a command attached to the real terminal (editors, shells, pytest output).
+
+        ``timeout`` is for front ends without a terminal; here, Ctrl+C stops a program.
+        """
         try:
             return subprocess.call(argv, cwd=self.root, env=self.env())
         except FileNotFoundError:

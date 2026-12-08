@@ -716,7 +716,7 @@ def explain_yaml(error: yaml.YAMLError | None, raw: str) -> str:
     """Plain words first for the YAML mistakes kids make, then the parser's own message."""
     mark = getattr(error, "problem_mark", None)
     where = f"Line {mark.line + 1}: " if mark is not None else ""
-    if "duplicate key" in raw:
+    if "duplicate key" in raw:  # (the YAML reader's own words are too cryptic to show)
         key = raw.split("duplicate key", 1)[1].split()[0]
         friendly = (
             f"{where}two {key} lines ended up in the same step, so the second one would "
@@ -741,7 +741,7 @@ def explain_yaml(error: yaml.YAMLError | None, raw: str) -> str:
         friendly = f"{where}YAML only allows spaces at the start of a line, never tabs."
     else:
         friendly = f"{where}check the spaces at the start of each line (spaces, not tabs)."
-    return f"{friendly}\n(The YAML reader said: {raw.split(': ', 1)[-1]})"
+    return friendly
 
 
 def _workflow(ws: Workspace) -> str | None:
@@ -852,12 +852,16 @@ def critter_arena(ws: Workspace, r: Report) -> None:
     _no_problems(r, tidy.returns_inside_loop(tree), "every loop finishes before its `return`")
     result = ws.probe(BATTLE_PROBE, timeout=20)
     if result.crashed and "without finishing" in result.output:
+        stuck = tidy.loop_variables_never_update(tree)
+        if stuck:
+            r.require(False, "the battle finishes", "\n".join(stuck))
+            return
         r.require(
             False,
             "the battle finishes",
             "`winner` never stopped. Is there a `while` loop that can run forever? Check that "
             "the health it tests really goes down each time round: keep it in variables and "
-            "change those (a helper like `hit(health, power)` helps), because `attack()` on "
+            "change those (a helper like `hit(health, power)` helps), because attacking "
             "critters that never change gives the same answer forever.",
         )
     else:

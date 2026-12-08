@@ -49,9 +49,10 @@ class CapturingWorkspace(Workspace):
         super().__init__(root)
         self.console = console
 
-    def interactive(self, argv: list[str]) -> int:
+    def interactive(self, argv: list[str], timeout: float | None = None) -> int:
+        limit = timeout or 120
         try:
-            proc = subprocess.run(
+            proc = subprocess.Popen(
                 argv,
                 cwd=self.root,
                 env=self.env(),
@@ -61,24 +62,32 @@ class CapturingWorkspace(Workspace):
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=120,
             )
         except FileNotFoundError:
             return 127
+        try:
+            output, _ = proc.communicate(timeout=limit)
         except subprocess.TimeoutExpired:
-            self.console.print(Text(stopped_message(120), style="yellow"))
+            proc.kill()
+            output, _ = proc.communicate()
+            self._show(output)  # what it printed before it got stuck: the last test named
+            self.console.print(Text(stopped_message(limit), style="yellow"))
             return 124
-        if proc.stdout.strip():
-            lines = proc.stdout.rstrip("\n").splitlines()
-            if len(lines) > 60:  # e.g. 700 lines of `rm '.venv/...'`: show the ends
-                hidden = len(lines) - 30
-                lines = [*lines[:20], f"… ({hidden} more lines) …", *lines[-10:]]
-            self.console.print(Text("\n".join(lines)))
+        if output.strip():
+            self._show(output)
         elif proc.returncode == 0:
             self.console.print(
                 Text("✔ done (it printed nothing, which means it worked)", style="green")
             )
         return proc.returncode
+
+    def _show(self, output: str) -> None:
+        lines = output.rstrip("\n").splitlines()
+        if len(lines) > 60:  # e.g. 700 lines of `rm '.venv/...'`: show the ends
+            hidden = len(lines) - 30
+            lines = [*lines[:20], f"… ({hidden} more lines) …", *lines[-10:]]
+        if lines:
+            self.console.print(Text("\n".join(lines)))
 
 
 @dataclass

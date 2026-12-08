@@ -152,6 +152,7 @@ quest:
     main.py: main.py
   hints:
     - "`attack` is one line: `return max(defender[\"health\"] - attacker[\"power\"], 0)`. The `max` with 0 stops it going negative."
+    - "If the battle never finishes: inside the `while`, each new health must be worked out from the OLD one, like `second_health = hit(second_health, first[\"power\"])`. And if both critters have 0 power, nobody can ever win: check for that first and return `\"draw\"`."
     - "In `winner`, keep the health in two variables (`first_health`, `second_health`) so you don't change the dictionaries. A helper `hit(health, power)` that returns `max(health - power, 0)` saves repeating yourself."
     - "Inside the `while` loop: first attacks second. If `second_health == 0`, return the first critter's name. Then second attacks first, and check the same way."
     - "Test idea: `{\"name\": \"A\", \"health\": 10, \"power\": 5}` vs an identical `B`. Whoever goes first should win."

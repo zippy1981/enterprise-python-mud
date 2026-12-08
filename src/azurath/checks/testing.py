@@ -46,7 +46,7 @@ def mutation_survives(
         res = ws.run(
             [ws.python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", test_file],
             cwd=dest,
-            timeout=60,
+            timeout=30,
         )
         return res.returncode != 1, res.tail(8)
 
@@ -76,7 +76,7 @@ def parametrize_case_counts(tree: ast.Module) -> list[int]:
 
 
 def run_pytest(ws: Workspace, r: Report, target: str, description: str) -> bool:
-    res = ws.run([ws.python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", target], timeout=60)
+    res = ws.run([ws.python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", target], timeout=30)
     if res.returncode == 5:
         return r.require(False, description, "pytest collected no tests")
     friendly = []

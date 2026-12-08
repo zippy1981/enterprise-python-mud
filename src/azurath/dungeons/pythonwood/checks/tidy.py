@@ -314,6 +314,28 @@ def calls_in_tests(tree: ast.Module) -> set[str]:
     return names
 
 
+def loop_variables_never_update(tree: ast.Module) -> list[str]:
+    """`while x_health > 0:` loops whose body sets `x_health` from scratch every time round."""
+    problems = []
+    for loop in (n for n in ast.walk(tree) if isinstance(n, ast.While)):
+        watched = {n.id for n in ast.walk(loop.test) if isinstance(n, ast.Name)}
+        for node in ast.walk(loop):
+            if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+                continue
+            target = node.targets[0]
+            if not isinstance(target, ast.Name) or target.id not in watched:
+                continue
+            used = {n.id for n in ast.walk(node.value) if isinstance(n, ast.Name)}
+            if target.id not in used:
+                problems.append(
+                    f"line {node.lineno}: `{ast.unparse(node)}` starts again from scratch each "
+                    f"time round: the right-hand side never mentions `{target.id}`, so it gets "
+                    f"the same number every time and the loop never ends. Work the new value "
+                    f"out from the old one, like `{target.id} = hit({target.id}, ...)`."
+                )
+    return problems
+
+
 def returns_inside_loop(tree: ast.Module) -> list[str]:
     """A `return` in a loop's body (with nothing after the loop): it ends on the first go."""
     problems = []

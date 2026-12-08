@@ -403,3 +403,36 @@ def test_hints_follow_the_failing_function_name(make_player) -> None:
     game.last_report, game.last_report_room = report, room.id
     index = next(i for i, h in enumerate(room.quest.hints) if "strongest([])" in h)
     assert f"Hint {index + 1}/" in player("hint")
+
+
+# --- round 5 (Mia) -------------------------------------------------------------------------
+
+
+def test_a_loop_variable_that_never_updates_is_explained() -> None:
+    tree = ast.parse(
+        "def winner(first, second):\n"
+        "    second_health = second['health']\n"
+        "    while second_health > 0:\n"
+        "        second_health = second['health'] - first['power']\n"
+    )
+    found = tidy.loop_variables_never_update(tree)
+    assert found and "never mentions `second_health`" in found[0]
+    good = ast.parse(
+        "def winner(first, second):\n    h = 10\n    while h > 0:\n        h = h - 3\n"
+    )
+    assert tidy.loop_variables_never_update(good) == []
+
+
+def test_a_hung_program_shows_what_it_printed_before_it_stopped(tmp_path: Path) -> None:
+    from rich.console import Console
+
+    from azurath.session import CapturingWorkspace
+
+    console = Console(record=True, width=100)
+    ws = CapturingWorkspace(tmp_path, console)
+    ws.write("hang.py", "print('test_one PASSED', flush=True)\nwhile True:\n    pass\n")
+    import sys
+
+    code = ws.interactive([sys.executable, "hang.py"], timeout=2)
+    out = console.export_text()
+    assert code == 124 and "test_one PASSED" in out and "without finishing" in out

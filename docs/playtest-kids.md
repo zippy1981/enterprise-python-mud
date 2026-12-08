@@ -7,6 +7,17 @@ stuck (doesn't know what to do next, or fails `check` twice without understandin
 Each round's notes drive the next round's fixes. Testers play through
 `.claude/skills/playtest/tui_play.py`, which drives the real TUI headlessly.
 
+## Where it ended up
+
+| Stretch | Last tester (round) | Verdict | Dad stepped in |
+|---|---|---|---|
+| The Signpost → The Crossroads | Zoe (4), never coded, never used Scratch | playable with occasional help | once |
+| The Stepping Stones → The Testing Meadow | Omar (4) | playable with occasional help | twice (both `None`, since fixed) |
+| The Practice Pen → The Backpack Burrow | Ben (3) | playable with occasional help | once (since fixed) |
+| The Lily Pad Steps → The Critter Arena | Mia (5) | playable with occasional help | once (the never-ending loop, since fixed) |
+
+Over the rounds, Dad's interventions went from "the game can't continue" to "explain one idea once". Every stretch was last rated playable on a recent build. The fixes after Omar's and Mia's notes come after their runs, and haven't been played since.
+
 ## Round 1
 
 Four testers, one per quarter of the dungeon.
@@ -348,3 +359,32 @@ Rated *helped*:
 - The hello.py bonus counts an end-of-line `# comment`, and says how to earn it.
 - "Off you go" lists only the way forward.
 - `ask if` uses `is_hungry`, not the quest's answer. *Edge case* and *mutation* are explained where they first appear.
+
+
+## Round 5
+
+### Mia: The Lily Pad Steps → The Critter Arena (the end, newest build)
+**"Yes, this stretch is playable for a 12-year-old first-time coder with occasional help."** Five rooms were smooth. Dad stepped in once, in the Arena.
+
+Every deliberate slip got a precise message, rated *helped*:
+- `snacks[1]`;
+- a `return` inside the loop (*excellent*);
+- `strongest([])` crashing;
+- a stray space;
+- a wrong quiz answer;
+- YAML out of line;
+- `uses:` + `run:` in one step;
+- a forgotten `main()`.
+
+**Dad's notes**
+1. **Arena: the never-ending loop.** Mia had written `second_health = second["health"] - first["power"]` inside the `while`. The check said "keep it in variables and change those", and she said "I DO!". What she needed to hear was that the new health must start from the old one.
+2. **After Dad's fix it still hung, in her 0-power draw test.** The timeout threw away pytest's output, so nothing said which test was stuck. In-game `pytest` waited 2 minutes, then said "exit code 124".
+
+### Changes after round 5 (Mia)
+- **The Arena now spots the exact mistake:** "line 14: `second_health = second['health'] - first['power']` starts again from scratch each time round: the right-hand side never mentions `second_health`, so it gets the same number every time and the loop never ends. Work the new value out from the old one…" The first Arena hint is about this, and about the 0-power draw.
+- **Shorter waits:**
+  - In-game `python` and `pytest` in the TUI stop after 30 s.
+  - pytest inside `check` stops after 30 s, as does each Grizzle run.
+- **A program that's stopped still shows what it printed first.** In-game `pytest` now runs with `-v`, so the last `PASSED` names the test before the one that hung. The game says so instead of "exit code 124".
+- The YAML reader's raw text is gone from the Robot Tower message; the plain-words line is enough.
+- Before the first check, the sidebar quest card shows the task's first line ("Make a file called `hello.py` that prints exactly…").

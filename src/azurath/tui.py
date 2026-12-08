@@ -76,7 +76,13 @@ def quest_panel(snap: Snapshot) -> Text:
         text.append(f"\n\nWell done! Off you go: {where}." if where else "\n\nWell done!")
         return text
     if snap.last_check is None:
-        text.append("\n\nPress Quest to see your task, then Check to see what's left.", style="dim")
+        first = next((line for line in (snap.quest_brief or "").splitlines() if line.strip()), "")
+        if first:
+            text.append("\n")
+            text.append_text(inline(first.strip().rstrip(":")))
+        text.append(
+            "\n\nPress Quest for the whole task, then Check to see what's left.", style="dim"
+        )
         return text
     done = [c for c in snap.last_check if c.ok]
     todo = [c for c in snap.last_check if not c.ok and not c.optional]

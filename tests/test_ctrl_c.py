@@ -85,6 +85,8 @@ def test_ctrl_d_still_quits_straight_away(tmp_path: Path) -> None:
 def test_stopping_your_own_program_is_explained(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("azurath.workspace.Workspace.interactive", lambda self, argv: 130)
+    monkeypatch.setattr(
+        "azurath.workspace.Workspace.interactive", lambda self, argv, timeout=None: 130
+    )
     out, _ = play(tmp_path, ["python forever.py", "quit"])
     assert "You stopped your program with Ctrl+C" in out

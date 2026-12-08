@@ -1,0 +1,142 @@
+"""Fixes from the kid playtests (docs/playtest-kids.md): clearer checks and hints."""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+from azurath.checks import run_check
+from azurath.content import load_dungeon
+from azurath.dungeons.pythonwood.checks import guided, tidy
+from azurath.workspace import Workspace
+
+PYTHONWOOD = load_dungeon("pythonwood")
+
+
+def text(room: str, kind: str, name: str) -> str:
+    return PYTHONWOOD.room_text(room, kind, name)
+
+
+def failures(room: str, ws: Workspace) -> list[str]:
+    report = run_check(PYTHONWOOD, room, ws)
+    return [
+        f"{c.description}\n{c.detail or ''}" for c in report.items if not c.ok and not c.optional
+    ]
+
+
+# --- guided rooms say WHICH step is wrong -------------------------------------------------
+
+
+def test_the_reference_solutions_have_no_choice_problems() -> None:
+    for room in PYTHONWOOD.ordered():
+        if not room.guided or not room.quest:
+            continue
+        for source in room.quest.scaffold.values():
+            if source in room.quest.solution.files.values():
+                start, right = text(room.id, "scaffold", source), text(room.id, "solution", source)
+                assert guided.choice_problems(start, right, right) == [], room.id
+
+
+def test_a_wrong_choice_left_on_is_caught(tmp_path: Path) -> None:
+    """Riley switched on the right line AND a wrong one, and the check passed."""
+    right = text("crossroads_guided", "solution", "fork.py")
+    both = right.replace("# is_dozen = acorns = 12", "is_dozen = acorns = 12")
+    ws = Workspace(tmp_path)
+    ws.write("practice/fork.py", both)
+    found = failures("crossroads_guided", ws)
+    assert any("STEP 3" in f and "isn't the right choice" in f for f in found), found
+
+
+def test_the_first_wrong_step_is_named(tmp_path: Path) -> None:
+    """Sam got STEP 1 wrong, and the check blamed STEP 4."""
+    starter = text("variable_grove_guided_math", "scaffold", "abacus.py")
+    right = text("variable_grove_guided_math", "solution", "abacus.py")
+    start_lines, right_lines = starter.splitlines(), right.splitlines()
+    first = next(i for i, (a, b) in enumerate(zip(start_lines, right_lines, strict=True)) if a != b)
+    wrong = next(  # a wrong choice in the same STEP
+        i
+        for i in range(first - 3, first + 4)
+        if i != first
+        and start_lines[i].lstrip().startswith("# ")
+        and "STEP" not in start_lines[i]
+        and right_lines[i] == start_lines[i]
+    )
+    lines = right_lines[:]
+    lines[first] = start_lines[first]
+    lines[wrong] = start_lines[wrong].replace("# ", "", 1)
+    problems = guided.choice_problems(starter, right, "\n".join(lines) + "\n")
+    assert problems and problems[0].startswith("STEP 1"), problems
+
+
+def test_a_stray_space_is_pointed_at() -> None:
+    starter = "if True:\n#     print('hi')\n    pass\n"
+    current = "if True:\n     print('hi')\n    pass\n"  # only the # deleted
+    found = guided.stray_spaces(starter, current)
+    assert found and found[0].startswith("line 2")
+
+
+# --- plain-English messages ---------------------------------------------------------------
+
+
+def test_syntax_errors_get_a_plain_english_line() -> None:
+    assert "missing its partner" in tidy.explain_syntax("unterminated string literal (line 1)")
+    assert "==" in tidy.explain_syntax(
+        "invalid syntax. Maybe you meant '==' or ':=' instead of '='?"
+    )
+
+
+def test_braces_without_f_are_spotted() -> None:
+    tree = ast.parse('name = "Pip"\nprint("{name} is here")\nprint(f"{name} ok")\n')
+    found = tidy.braces_without_f(tree)
+    assert len(found) == 1 and "line 2" in found[0]
+
+
+def test_a_return_only_inside_the_if_is_explained() -> None:
+    tree = ast.parse(
+        "def feed(health, snack):\n"
+        "    new = health + snack\n"
+        "    if new > 100:\n"
+        "        new = 100\n"
+        "        return new\n"
+    )
+    found = tidy.returns_only_inside_if(tree)
+    assert found and "line 5" in found[0] and "inside the `if`" in found[0]
+    fine = ast.parse("def f(x):\n    if x:\n        return 1\n    else:\n        return 2\n")
+    assert tidy.returns_only_inside_if(fine) == []
+
+
+def test_shortcut_messages_use_the_players_own_names() -> None:
+    found = tidy.bool_shortcut_problems(ast.parse("is_dry = is_raining == False\n"), "gap.py")
+    assert "`not is_raining`" in found[0]
+
+
+def test_a_missing_import_in_tests_is_explained(tmp_path: Path) -> None:
+    from azurath.checks import Report
+    from azurath.checks.testing import run_pytest
+
+    ws = Workspace(tmp_path)
+    ws.write("actions.py", "def rest(e, h):\n    return e\n")
+    ws.write("tests/test_a.py", "def test_rest():\n    assert rest(1, 1) == 1\n")
+    report = Report()
+    run_pytest(ws, report, "tests/test_a.py", "green")
+    assert "add `rest` to the `from ... import ...` line" in report.items[0].detail
+
+
+# --- the game ------------------------------------------------------------------------------
+
+
+def test_the_page_count_is_pages_read_not_the_bookmark(make_player) -> None:
+    player = make_player(dungeon="pythonwood")
+    total = len(player.game.room.pages)
+    for _ in range(total + 1):  # read every page, then once more (wraps to page 1)
+        player("read")
+    assert f"{total}/{total} read" in player("look")
+
+
+def test_scaffold_points_at_the_file_with_the_work(make_player) -> None:
+    player = make_player(dungeon="pythonwood")
+    game = player.game
+    room = next(r for r in game.dungeon.ordered() if r.id == "tidy_treehouse_guided")
+    game.state.visit(room.id)
+    out = player("scaffold")
+    assert "Next: `edit" in out and "__init__.py`" not in out.split("Next:")[1]

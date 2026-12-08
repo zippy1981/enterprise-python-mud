@@ -109,11 +109,39 @@ def test_scaffold_then_check_fails_with_a_useful_report(make_player) -> None:
 def test_hints_are_revealed_one_at_a_time(make_player) -> None:
     player = make_player()
     hints = player.game.room.quest.hints
-    assert "Hint 1/" in player("hint")
-    assert "Hint 2/" in player("hint")
+    first = player("hint")
+    assert "Hint 1/" in first
+    second = player("hint")
+    assert "Hint 2/" in second and "Hint 1/" not in second  # only the new one
     for _ in hints:
         out = player("hint")
-    assert "Out of hints" in out
+    assert "That's every hint" in out
+    assert "Hint 1/" in player("hints")
+
+
+def test_hints_aim_at_the_step_the_last_check_failed(make_player) -> None:
+    player = make_player(dungeon="pythonwood")
+    game = player.game
+    room = next(
+        r
+        for r in game.dungeon.ordered()
+        if r.quest and len(r.quest.hints) >= 3 and any("STEP 5" in h for h in r.quest.hints)
+    )
+    game.state.visit(room.id)
+    from azurath.checks import Report
+
+    report = Report()
+    report.require(True, "STEP 1 is fine")
+    report.require(False, "every STEP has the right answer", "STEP 5: pick the right answer")
+    game.last_report, game.last_report_room = report, room.id
+    out = player("hint")
+    index = next(i for i, h in enumerate(room.quest.hints) if "STEP 5" in h)
+    assert f"Hint {index + 1}/" in out
+
+
+def test_shell_programs_without_bang_get_a_tip(make_player) -> None:
+    out = make_player()("uv add rich")
+    assert "!uv add rich" in out
 
 
 def test_solution_requires_confirmation_and_apply_backs_up(make_player) -> None:

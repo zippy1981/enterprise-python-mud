@@ -93,8 +93,10 @@ pages:
       * **STEP 2:** it's rainy, so "Picnic time!" doesn't print. But
         "Off we go!" should print rain **or** shine. Inside the `if`, or after?
       * **STEP 3:** one `=` stores, two `==` asks.
-      * **STEP 4:** `mood == "busy"` *asks* a question and throws the answer
-        away. It doesn't change `mood`!
+      * **STEP 4:** `elif` means "else if": it's only checked when the `if` above
+        it was False. (`pass` means "do nothing": it's a placeholder so Python
+        doesn't complain about an empty block.) And careful: `mood == "busy"`
+        *asks* a question and throws the answer away. It doesn't change `mood`!
 
       `python practice/fork.py` should print:
 
@@ -129,7 +131,7 @@ quest:
   scaffold:
     practice/fork.py: fork.py
   hints:
-    - "STEP 1: the right choice has 4 spaces between the `#` and `print`. When you delete `# `, four spaces are left."
+    - "STEP 1: delete the `#` and ONE space after it. The right choice is the one that then starts with exactly 4 spaces."
     - "STEP 2: \"Off we go!\" happens rain or shine, so it goes AFTER the `if`, not pushed in."
     - "STEP 3 is `is_dozen = acorns == 12`."
     - "STEP 4 is `mood = \"busy\"`: one `=` to store it, and quotes because it's text."

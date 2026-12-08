@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 from collections import deque
@@ -197,6 +198,13 @@ class Session:
         self.console.print(question + Text(answer))
         return answer
 
+    def _short_paths(self, text: str) -> str:
+        """Show paths in the project as `critter.py`, not /home/…/critter-quest/critter.py."""
+        root = str(self.game.ws.root)
+        for prefix in (root + os.sep, root + "/", root):
+            text = text.replace(prefix, "")
+        return text
+
     def take_output(self) -> str:
         """The output so far of the command that's running (ANSI), so it can be shown
         before a question. The command's Result then holds only what comes after."""
@@ -204,7 +212,7 @@ class Session:
         self.console.export_text(clear=True)
         self.buffer.seek(0)
         self.buffer.truncate()
-        return ansi
+        return self._short_paths(ansi)
 
     def _opening(self, path: Path, rel: str) -> bool:
         self._opened.append(rel)
@@ -219,7 +227,8 @@ class Session:
         self.buffer.seek(0)
         self.buffer.truncate()
         opened, self._opened = self._opened, []
-        return Result(command, text, ansi, html, opened, quit)
+        short = self._short_paths
+        return Result(command, short(text), short(ansi), short(html), opened, quit)
 
     def start(self, answers: Iterable[str] = ()) -> Result:
         """Greet the player, creating the workspace if needed (with default answers)."""
@@ -240,7 +249,47 @@ class Session:
         result = self.game.handle(line)
         if isinstance(result, Report):
             self.last_report = result
+            self._remember_check(result)
         return self._collect(line, quit=result is QUIT)
+
+    # --- the last check, per room, kept between sessions ------------------------------
+
+    def _checks_file(self) -> Path:
+        return self.game.ws.root / ".azurath" / "last_checks.json"
+
+    def _remember_check(self, report: Report) -> None:
+        path = self._checks_file()
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        except (OSError, ValueError):
+            saved = {}
+        saved[self.game.room.id] = {
+            "passed": report.passed,
+            "items": [
+                {
+                    "description": c.description,
+                    "ok": c.ok,
+                    "optional": c.optional,
+                    "detail": c.detail and self._short_paths(c.detail),
+                }
+                for c in report.items
+            ],
+        }
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(saved), encoding="utf-8")
+        except OSError:
+            pass  # remembering the checklist is a nicety
+
+    def _last_check(self, room_id: str) -> tuple[list[Criterion] | None, bool | None]:
+        path = self._checks_file()
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8")).get(room_id)
+        except (OSError, ValueError):
+            saved = None
+        if not saved:
+            return None, None
+        return [Criterion(**item) for item in saved["items"]], saved["passed"]
 
     # --- state -------------------------------------------------------------------------
 
@@ -277,7 +326,7 @@ class Session:
             )
             for direction, target in room.exits.items()
         ]
-        report = self.last_report
+        last_check, check_passed = self._last_check(room.id)
         return Snapshot(
             protocol=PROTOCOL_VERSION,
             dungeon=dungeon.id,
@@ -291,7 +340,7 @@ class Session:
             description=room.description,
             npc=room.npc.name if room.npc else None,
             pages=[page.title for page in room.pages],
-            pages_read=state.pages.get(room.id, 0),
+            pages_read=state.pages_read(room.id, len(room.pages)),
             quest=room.quest.title if room.quest else None,
             quest_brief=room.quest.brief if room.quest else None,
             quest_done=game.quest_done(room),
@@ -299,12 +348,8 @@ class Session:
             map=rooms,
             inventory=list(state.inventory),
             workspace=str(game.ws.root),
-            last_check=(
-                [Criterion(c.description, c.ok, c.optional, c.detail) for c in report.items]
-                if report
-                else None
-            ),
-            check_passed=report.passed if report else None,
+            last_check=last_check,
+            check_passed=check_passed,
         )
 
     def check(self) -> tuple[Result, Report | None]:

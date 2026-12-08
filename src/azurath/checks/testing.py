@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -76,7 +77,14 @@ def run_pytest(ws: Workspace, r: Report, target: str, description: str) -> bool:
     res = ws.run([ws.python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", target], timeout=600)
     if res.returncode == 5:
         return r.require(False, description, "pytest collected no tests")
-    return r.require(res.ok, description, res.tail(20))
+    detail = res.tail(20)
+    for missing in sorted(set(re.findall(r"NameError: name '(\w+)' is not defined", res.output))):
+        detail += (
+            f"\nA NameError means the test file doesn't know the name `{missing}`. If it's one "
+            f"of your functions, add `{missing}` to the `from ... import ...` line at the top "
+            "of the test file."
+        )
+    return r.require(res.ok, description, detail)
 
 
 def stub_out(names: list[str]) -> str:

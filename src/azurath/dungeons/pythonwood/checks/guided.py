@@ -9,6 +9,7 @@ message about that step.
 from __future__ import annotations
 
 import ast
+import re
 
 from azurath.checks import Report, checks_for, has_main_guard
 from azurath.checks.testing import mutation_survives, run_pytest, stub_out
@@ -24,14 +25,90 @@ UNCOMMENT_TIP = (
 )
 
 
+COMMENTED = re.compile(r"^(\s*)#(.*)$")
+STEP = re.compile(r"#\s*STEP\s+(\d+)")
+
+
+def _switched_on(line: str) -> str | None:
+    """A commented line as it reads with `# ` removed (None if it isn't commented)."""
+    m = COMMENTED.match(line)
+    return None if not m else m.group(1) + m.group(2).removeprefix(" ")
+
+
+def _hash_removed(line: str) -> str | None:
+    """A commented line with only the `#` removed: the classic slip leaves a space."""
+    m = COMMENTED.match(line)
+    return None if not m or not m.group(2).startswith(" ") else m.group(1) + m.group(2)
+
+
+def _step_of(lines: list[str], index: int) -> str:
+    for i in range(index, -1, -1):
+        m = STEP.search(lines[i])
+        if m:
+            return f"STEP {m.group(1)}"
+    return "a STEP"
+
+
+def stray_spaces(starter: str, current: str) -> list[str]:
+    """Lines where the player deleted the `#` but not the space after it."""
+    start, now = starter.splitlines(), current.splitlines()
+    if len(start) != len(now):
+        return []
+    found = []
+    for i, (before, after) in enumerate(zip(start, now, strict=True)):
+        stray = _hash_removed(before)
+        if stray is not None and after == stray and stray != _switched_on(before):
+            found.append(
+                f"line {i + 1} ({_step_of(start, i)}): you deleted the `#` but not the space "
+                "after it, so the line is pushed in one space too far"
+            )
+    return found
+
+
+def choice_problems(starter: str, solution: str, current: str) -> list[str]:
+    """Which STEPs have the wrong line switched on, or the right one still off."""
+    start, right, now = starter.splitlines(), solution.splitlines(), current.splitlines()
+    if not (len(start) == len(right) == len(now)):
+        return []  # the file was changed by hand; the other checks will explain
+    problems: dict[str, str] = {}
+    for i, (before, answer, line) in enumerate(zip(start, right, now, strict=True)):
+        on = _switched_on(before)
+        if on is None or before == answer and line == before:
+            continue  # not a choice, or a wrong choice left alone
+        step = _step_of(start, i)
+        if step in problems:
+            continue
+        should_be_on = answer != before
+        is_on = line != before
+        if is_on and not should_be_on:
+            problems[step] = (
+                f"{step}: `{line.strip()}` (line {i + 1}) is switched on, but it isn't the "
+                "right choice. Put its `#` back and try another"
+            )
+        elif should_be_on and not is_on:
+            problems[step] = f"{step}: the right line is still switched off. Uncomment one choice"
+    return list(problems.values())
+
+
 def guided_file(ws: Workspace, r: Report, room: str, rel: str, scaffold: str) -> ast.Module | None:
     """Require the practice file exists, parses, and has been changed from the starter."""
     if not r.file(ws, rel, "Type `scaffold` to get the practice file."):
         return None
+    dungeon = load_dungeon("pythonwood")
+    starter = dungeon.room_text(room, "scaffold", scaffold)
+    current = ws.read(rel) or ""
     tree, error = ws.parse(rel)
     if tree is None:
-        detail = error or ""
-        if any(clue in detail for clue in ("indent", "unindent")):
+        detail = tidy.explain_syntax(error or "")
+        strays = stray_spaces(starter, current)
+        if strays:
+            detail += "\n" + "\n".join(strays) + "\n" + UNCOMMENT_TIP
+        elif "expected an indented block" in detail:
+            detail += (
+                "\nThe line after one ending in `:` must be pushed in by 4 spaces. "
+                "Look for a choice with the right number of spaces."
+            )
+        elif any(clue in detail for clue in ("indent", "unindent")):
             detail += "\n" + UNCOMMENT_TIP
         else:
             detail += (
@@ -40,10 +117,16 @@ def guided_file(ws: Workspace, r: Report, room: str, rel: str, scaffold: str) ->
         r.require(False, f"`{rel}` is valid Python", detail)
         return None
     r.require(True, f"`{rel}` is valid Python")
-    starter = load_dungeon("pythonwood").room_text(room, "scaffold", scaffold)
-    changed = (ws.read(rel) or "").strip() != starter.strip()
+    changed = current.strip() != starter.strip()
     r.require(changed, "you've uncommented your answers", "Uncomment the right line in each STEP.")
-    return tree if changed else None
+    if not changed:
+        return None
+    quest = dungeon.rooms[room].quest
+    source = quest.solution.files.get(rel) if quest else None
+    if source:
+        problems = choice_problems(starter, dungeon.room_text(room, "solution", source), current)
+        r.require(not problems, "each STEP has the right line switched on", "\n".join(problems))
+    return tree
 
 
 def output_is(ws: Workspace, r: Report, rel: str, expected: list[str]) -> bool:
@@ -141,7 +224,7 @@ def variable_grove_guided_strings(ws: Workspace, r: Report) -> None:
     output_is(
         ws, r, rel, ["PIP ACORNSWORTH", "P", "Pip Acornsworth has 15 characters", "hiphiphip"]
     )
-    problems = tidy.values_in_fstring_braces(tree)
+    problems = tidy.braces_without_f(tree) or tidy.values_in_fstring_braces(tree)
     r.require(
         not problems, "STEP 5: the f-string has variable NAMES in its { }", "\n".join(problems)
     )

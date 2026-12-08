@@ -56,7 +56,11 @@ pages:
       * **STEP 4:** doubling is `*= 2`.
       * **STEP 5:** `+=` sticks text on the end of a string.
 
-      It should print `16 Hi!`.
+      It should print:
+
+      ```
+      16 Hi!
+      ```
 
       **How to do a guided path:** `scaffold` gives you the practice file. Each STEP
       has a few choices with a `#` in front, and only one is right. Uncomment the
@@ -67,7 +71,11 @@ quest:
   title: "Practise at The Tally Tree"
   brief: |
     Uncomment the right line in each STEP of **`practice/tally.py`** using `+=`,
-    `-=` and `*=`. It should print `16 Hi!`.
+    `-=` and `*=`. It should print:
+
+    ```
+    16 Hi!
+    ```
   check: variable_grove_guided_increment
   scaffold:
     practice/tally.py: tally.py

@@ -42,29 +42,53 @@ COMMON = [
     ("look", "Look"),
     ("read", "Read"),
     ("talk", "Talk"),
+    ("quest", "Quest"),
+    ("scaffold", "Starter"),
     ("hint", "Hint"),
     ("check", "Check"),
 ]
 
 
+def inline(text: str, style: str = "") -> Text:
+    """`code` and **bold** from the game's messages, without the punctuation."""
+    out = Text(style=style)
+    for part in re.split(r"(`[^`]+`|\*\*[^*]+\*\*)", text):
+        if part.startswith("`") and part.endswith("`") and len(part) > 1:
+            out.append(part[1:-1], style="bold cyan")
+        elif part.startswith("**") and part.endswith("**") and len(part) > 3:
+            out.append(part[2:-2], style="bold")
+        else:
+            out.append(part)
+    return out
+
+
 def quest_panel(snap: Snapshot) -> Text:
-    """The quest title and the last check's criteria, as a checklist."""
+    """The quest, and what the last check said: what's left to do, the done items folded."""
     if not snap.quest:
-        return Text("No quest here.", style="dim")
+        return Text("No quest here. Explore!", style="dim")
     status = ("✔ complete", "green") if snap.quest_done else ("open", "yellow")
     text = Text.assemble((snap.quest, "bold"), "  ", status)
-    if snap.last_check is None:
-        text.append("\n\nType `check` (or press Check) to see what's left.", style="dim")
+    if snap.quest_done:
+        forward = [e for e in snap.exits if not e.locked]
+        where = ", ".join(f"{e.direction} to {e.name}" for e in forward)
+        text.append(f"\n\nWell done! Off you go: {where}." if where else "\n\nWell done!")
         return text
-    for item in snap.last_check:
-        if item.ok:
-            mark, style = "✔", "green"
-        elif item.optional:
-            mark, style = "○", "yellow"
-        else:
-            mark, style = "✘", "red"
-        text.append(f"\n{mark} ", style=f"bold {style}")
-        text.append(item.description.replace("`", ""))
+    if snap.last_check is None:
+        text.append("\n\nPress Quest to see your task, then Check to see what's left.", style="dim")
+        return text
+    done = [c for c in snap.last_check if c.ok]
+    todo = [c for c in snap.last_check if not c.ok and not c.optional]
+    bonus = [c for c in snap.last_check if not c.ok and c.optional]
+    if done:
+        text.append(f"\n✔ {len(done)} thing{'s' if len(done) != 1 else ''} done", style="green")
+    for item in todo:
+        text.append("\n✘ ", style="bold red")
+        text.append_text(inline(item.description))
+    for item in bonus:
+        text.append("\n○ ", style="bold yellow")
+        text.append_text(inline(item.description + " (bonus)"))
+    if todo:
+        text.append("\n\nThe story pane says why. Fix the first ✘, then Check.", style="dim")
     return text
 
 
@@ -74,7 +98,7 @@ def status_line(snap: Snapshot) -> Text:
         (snap.player, "bold"),
         " the ",
         (snap.title, "italic"),
-        f" · {snap.xp} XP · {done}/{len(snap.map)} rooms · {len(snap.inventory)} items",
+        f"\n⭐ {snap.xp} XP · {done}/{len(snap.map)} rooms done",
     )
 
 
@@ -142,7 +166,7 @@ class AzurathApp(App[None]):
     #sidebar > * { margin-bottom: 1; }
     .card { border: round $secondary; padding: 0 1; height: auto; }
     #exits Button, #actions Button { min-width: 8; margin-right: 1; }
-    #exits, #actions { height: auto; layout: grid; grid-size: 3; grid-gutter: 0 1; }
+    #exits, #actions { height: auto; layout: grid; grid-size: 4; grid-gutter: 0 1; }
     #map { height: 16; border: round $secondary; }
     """
     BINDINGS = [
@@ -288,7 +312,6 @@ class AzurathApp(App[None]):
         tree.root.expand()
         # One heading per lesson: its guided rooms come first, then the lesson room, whose
         # zone names the lesson.
-        zones: dict[str, object] = {}
         zone_of: dict[str, str] = {}
         waiting: list[str] = []
         for room in snap.map:
@@ -299,13 +322,33 @@ class AzurathApp(App[None]):
                 waiting = []
         for room_id in waiting:  # guided rooms with no lesson room after them
             zone_of[room_id] = next(r.zone for r in snap.map if r.id == room_id)
+        lessons: dict[str, list] = {}
         for room in snap.map:
-            zone = zone_of[room.id]
-            if zone not in zones:
-                zones[zone] = tree.root.add(zone, expand=True)
-            icon = "▶" if room.here else STATUS_ICONS[room.status]
-            label = Text.assemble(f"{icon} ", (room.name, "bold magenta" if room.here else ""))
-            zones[zone].add_leaf(label, data=room.id if room.status != "undiscovered" else None)
+            lessons.setdefault(zone_of[room.id], []).append(room)
+        here_node = None
+        for zone, rooms in lessons.items():
+            done = sum(r.status == "complete" for r in rooms)
+            current = any(r.here for r in rooms)
+            mark = (
+                "✔"
+                if done == len(rooms)
+                else "🔒"
+                if all(r.status == "undiscovered" for r in rooms)
+                else "◐"
+            )
+            heading = Text.assemble(
+                f"{mark} ", (zone, "bold" if current else ""), f"  {done}/{len(rooms)}"
+            )
+            # Only the lesson you're in is open; the others fold away (click to open them).
+            node = tree.root.add(heading, expand=current)
+            for room in rooms:
+                icon = "▶" if room.here else STATUS_ICONS[room.status]
+                label = Text.assemble(f"{icon} ", (room.name, "bold magenta" if room.here else ""))
+                leaf = node.add_leaf(label, data=room.id if room.status != "undiscovered" else None)
+                if room.here:
+                    here_node = leaf
+        if here_node is not None:
+            self.call_after_refresh(tree.scroll_to_node, here_node)
 
         items = ", ".join(snap.inventory) or "nothing yet"
         self.query_one("#inventory", Static).update(

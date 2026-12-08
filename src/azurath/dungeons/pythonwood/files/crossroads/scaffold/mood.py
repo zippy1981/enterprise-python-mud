@@ -1,5 +1,5 @@
 # mood.py: how is my critter feeling?
-# Try changing these two numbers and running the file again!
+# Try changing these two values and running the file again!
 health = 45
 is_sleepy = False
 

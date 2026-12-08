@@ -14,9 +14,12 @@ npc:
   name: Otto the Otter
   aliases: [otto, otter]
   greeting: |
-    "Recipes! Every function here is nearly done. Just choose the right line to
-    finish each one. And remember my golden rule: recipes **return** the dish.
-    They don't shout about it!"
+    "Recipes! A **function** is a recipe with a name: `def` writes it, and
+    `return` hands back the dish. (If that's new, `read` the first page!)
+
+    Every recipe here is nearly done. Just choose the right line to finish each
+    one. And remember my golden rule: recipes **return** the dish. They don't
+    shout about it!"
   topics:
     indentation: |
       "Fern lent me her ruler! 📏 The lines inside a function are pushed in by
@@ -30,26 +33,26 @@ npc:
       "`print` shows a value on the screen. `return` hands it back so the rest of
       your code can use it. Functions here must `return`!"
 pages:
-  - title: How a guided path works
+  - title: What's a function?
     body: |
-      In a **guided path** you don't write code from scratch. The practice file is
-      already full of code, but most of it is **switched off** with a `#` at the
-      start of the line. (Remember, Python skips anything after a `#`.)
+      A **function** is a recipe with a name. You write the steps once, and then
+      you can use it again and again just by saying its name. In Scratch you made
+      these with **Make a Block**.
 
-      Each **STEP** has a few choices. Only **one** is right. Your job:
+      ```python
+      def double(number):       # def = "define a recipe" called double
+          return number * 2     # return = hand the answer back
 
-      1. `scaffold` to get the practice file, then `edit` it
-      2. read each STEP and decide which line is right
-      3. **uncomment** that line: delete the `#` **and the space after it**
-      4. `python` the file to see what it does, then `check`
+      answer = double(21)       # use (call) the recipe: answer is now 42
+      ```
 
-      > 💡 **The quick way to uncomment:** click on the line and press
-      > **Ctrl+/** (**Cmd+/** on a Mac). Press it again to comment the line back out.
-      > Select several lines first to do them all at once.
-
-      If you uncomment a wrong choice, Python will often tell you with an error.
-      That's fine! Comment it out again and try another. When you've finished, the
-      next room asks you to write the same kind of code yourself.
+      * `def` starts a recipe, then its **name**, then brackets, then a colon `:`.
+      * Inside the brackets go the recipe's **ingredients**: `number` holds
+        whatever you give it, like `21`.
+      * The steps inside are pushed in by **4 spaces**, just like inside an `if`.
+      * `return` hands the answer back. Not `print`: `print` only shows it on the
+        screen, and then it's gone.
+      * To **call** (use) a recipe, write its name with brackets: `double(21)`.
   - title: Step by step
     body: |
       Your practice file is **`practice/stones.py`**. Notice the lines inside each
@@ -64,14 +67,14 @@ pages:
       * **STEP 4:** remember the **Bracket Bridge**: `level + 1 * 10` does the
         times first! To add 1 *before* multiplying, use brackets.
       * **STEP 5:** Fern's ruler again! The `return` line is inside the function,
-        so it's pushed in by **exactly 4 spaces**. Count the spaces after the `#`
+        so it's pushed in by **exactly 4 spaces**. Delete `# ` (the hash and one space) and count what's left
         on each choice.
       * **STEP 6:** to *call* a function you need brackets with the input,
         `double(21)`, and the variable goes on the left of `=`.
 quest:
   title: "Practise at The Stepping Stones"
   brief: |
-    Finish the four functions and the function call in **`practice/stones.py`**
+    Finish the five functions and the function call in **`practice/stones.py`**
     by uncommenting the right line in each STEP. `python practice/stones.py`
     should print `42`. Every line inside a function is pushed in by **exactly 4
     spaces**.

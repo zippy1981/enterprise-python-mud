@@ -149,7 +149,8 @@ quest:
     away from `health`, and `print` the **same** f-string sentence again. Watch
     it show the new health all by itself.
 
-    Every variable name must be **snake_case** and at least 3 letters long.
+    Every variable name must be **snake_case** (lowercase words joined by
+    underscores, like `critter_name`) and at least 3 letters long.
     No `x` or `n`!
   check: variable_grove
   scaffold: [critter.py]

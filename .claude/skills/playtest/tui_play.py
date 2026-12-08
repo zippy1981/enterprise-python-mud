@@ -192,9 +192,10 @@ async def play(args: argparse.Namespace) -> None:
         print("Map:")
         tree = app.query_one("#map")
         for zone in tree.root.children:
-            print(f"  {zone.label}")
-            for leaf in zone.children:
-                print(f"    {leaf.label}")
+            print(f"  {zone.label}{'' if zone.is_expanded else '   (folded: click to open)'}")
+            if zone.is_expanded:
+                for leaf in zone.children:
+                    print(f"    {leaf.label}")
         console.print(app.query_one("#inventory").render())
         print(f"(sub-title: {app.sub_title})")
         if args.png:

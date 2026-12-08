@@ -29,7 +29,9 @@ npc:
     ```python
     def is_tired(energy):
         return energy < 20
-    ```"
+    ```
+
+    Same answers, three fewer lines!"
   topics:
     not: |
       "`not` flips a True or False: `not True` is `False`, and `not False` is
@@ -52,9 +54,19 @@ pages:
       So when a function's whole job is to answer a yes/no question, it can
       **return the comparison**:
 
+      The long way takes four lines:
+
+      ```python
+      if energy < 20:
+          return True
+      else:
+          return False
+      ```
+
+      The shortcut takes one: `return energy < 20`. More shortcuts like it:
+
       | The long way | The shortcut |
       |---|---|
-      | `if energy < 20:` `return True` `else:` `return False` | `return energy < 20` |
       | `if is_sleepy == True:` | `if is_sleepy:` |
       | `if is_sleepy == False:` | `if not is_sleepy:` |
       | `ready = is_awake == True` | `ready = is_awake` |

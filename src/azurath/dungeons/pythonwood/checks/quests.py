@@ -60,7 +60,7 @@ def _enough_tests(r: Report, tree: ast.Module, rel: str, minimum: int) -> None:
 
 @check("trailhead")
 def trailhead(ws: Workspace, r: Report) -> None:
-    if r.python_file(ws, "hello.py") is None:
+    if python_file(ws, r, "hello.py") is None:
         return
     run = ws.run_python("hello.py")
     printed = run.stdout.strip()
@@ -103,6 +103,12 @@ if type(health) is int:
     expect(1 <= health <= 95, f"`health` should start between 6 and 100 (so it's 1 to 95 after the bonk), but it ends at {health}")
 expect(type(speed) is int and speed >= 0, f"`speed` should be a whole number, 0 or more, but it's {speed!r}")
 expect(type(sleepy) is bool, f"`is_sleepy` should be True or False (capital letters, no quotes), but it's {sleepy!r}")
+"""
+
+SENTENCE_PROBE = (
+    CRITTER_PROBE.split("name, species =")[0]
+    + """
+name, health = value("critter_name"), value("health")
 expect(printed.strip(), "critter.py should print a sentence about your critter")
 lines = printed.strip().splitlines()
 if lines and isinstance(name, str):
@@ -112,26 +118,31 @@ if lines and isinstance(name, str):
         expect(str(health + 5) in lines[0], f"the first sentence should show the starting health ({health + 5}). It printed: {lines[0]!r}")
         expect(str(health) in lines[-1], f"the second sentence should show the health after the bonk ({health}). It printed: {lines[-1]!r}")
 """
+)
 
 
 @check("variable_grove")
 def variable_grove(ws: Workspace, r: Report) -> None:
-    tree = r.python_file(ws, "critter.py")
+    tree = python_file(ws, r, "critter.py")
     if tree is None:
         return
     run = ws.run_python("critter.py")
     if not r.require(run.ok, "`python critter.py` runs without errors", run.tail(8)):
         return
     r.probe(ws.probe(CRITTER_PROBE), "your critter's variables hold the right kinds of values")
+    r.probe(ws.probe(SENTENCE_PROBE), "your sentence shows the critter's name and health")
+    has_fstring = any(isinstance(n, ast.JoinedStr) for n in ast.walk(tree))
     r.require(
-        any(isinstance(n, ast.JoinedStr) for n in ast.walk(tree)),
+        has_fstring,
         'you used an f-string (`f"...{critter_name}..."`) for the sentence',
+        "\n".join(tidy.braces_without_f(tree)) or 'Put `f` just before the quote: `f"..."`',
     )
-    _no_problems(
-        r,
-        tidy.values_in_fstring_braces(tree),
-        "your f-string has variable NAMES in its { }, not values",
-    )
+    if has_fstring:
+        _no_problems(
+            r,
+            tidy.values_in_fstring_braces(tree),
+            "your f-string has variable NAMES in its { }, not values",
+        )
     bonks = [
         n
         for n in ast.walk(tree)
@@ -196,7 +207,7 @@ def python_file(ws: Workspace, r: Report, rel: str) -> ast.Module | None:
         return None
     tree, error = ws.parse(rel)
     if tree is None:
-        detail = error or ""
+        detail = tidy.explain_syntax(error or "")
         if "indent" in detail:
             detail += (
                 "\nThat's an indentation mistake. Count the spaces at the start of that "
@@ -251,7 +262,8 @@ def call(fn, *args):
         result = getattr(mod, fn)(*args)
     expect(out.getvalue() == "", f"`{{fn}}` printed something. Functions here should return their answer, not print it")
     if result is None:
-        expect(False, f"`{{fn}}{{args}}` returned nothing (None). Did you forget `return`, or print instead?")
+        shown = fn + "(" + ", ".join(map(repr, args)) + ")"
+        expect(False, f"`{{shown}}` returned nothing (`None` means 'no answer'). Is there a `return` that always runs? Did you `print` instead?")
     return result
 
 cases = [
@@ -264,8 +276,9 @@ for fn, args, want in cases:
     if not callable(getattr(mod, fn, None)):
         continue
     got = call(fn, *args)
+    shown = fn + "(" + ", ".join(map(repr, args)) + ")"
     if got is not None:
-        expect(got == want, f"`{{fn}}{{args}}` returned {{got!r}}, but it should be {{want!r}}")
+        expect(got == want, f"`{{shown}}` returned {{got!r}}, but it should be {{want!r}}")
 """
 
 REST_CASES = (
@@ -283,6 +296,11 @@ def function_falls(ws: Workspace, r: Report) -> None:
     tree = python_file(ws, r, "actions.py")
     if tree is None:
         return
+    _no_problems(
+        r,
+        tidy.returns_only_inside_if(tree),
+        "every function always reaches a `return`",
+    )
     r.probe(
         ws.probe(actions_probe("actions", with_rest=False)),
         "`feed`, `describe` and `is_tired` return the right answers",

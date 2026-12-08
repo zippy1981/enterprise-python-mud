@@ -176,9 +176,84 @@ def bool_shortcut_problems(tree: ast.Module, rel: str) -> list[str]:
                     and isinstance(right, ast.Constant)
                     and type(right.value) is bool
                 ):
+                    name = ast.unparse(node.left)
+                    short = name if right.value is True else f"not {name}"
                     problems.append(
-                        f"{rel} line {node.lineno} compares with `{right.value}`. "
-                        "`if is_sleepy:` already means 'if it's True' "
-                        "(and `if not is_sleepy:` means 'if it's False')"
+                        f"{rel} line {node.lineno}: `{ast.unparse(node)}` asks the same question "
+                        f"twice. `{name}` is already True or False, so just write `{short}`"
                     )
+    return problems
+
+
+SYNTAX_HELP = [
+    (
+        "unterminated string literal",
+        'A quote is missing its partner: every `"` needs a closing `"`.',
+    ),
+    ("unterminated triple-quoted", 'A `"""` is missing its closing `"""`.'),
+    (
+        "was never closed",
+        "A bracket is missing its partner: every `(` needs a `)`, every `[` a `]`.",
+    ),
+    ("unmatched ')'", "There's a `)` with no `(` to match it."),
+    ("expected ':'", "This line needs a colon `:` at the end (after `if`, `else`, `def`, `for`…)."),
+    (
+        "Maybe you meant '==' or ':=' instead of '='",
+        'One `=` stores a value. To ASK "is it equal?" use two: `==`.',
+    ),
+    ("invalid decimal literal", "A name can't start with a number (`2nd_place` → `second_place`)."),
+    ("unexpected indent", "This line is pushed in, but nothing above it asks for that."),
+    ("unindent does not match", "This line's spaces don't line up with the lines above it."),
+    ("expected an indented block", "The line after one ending in `:` must be pushed in 4 spaces."),
+]
+
+
+def explain_syntax(detail: str) -> str:
+    """Add a plain-English line to a SyntaxError message, for the clues it recognises."""
+    for clue, help_text in SYNTAX_HELP:
+        if clue in detail:
+            return f"{detail}\n{help_text}"
+    return detail
+
+
+def braces_without_f(tree: ast.Module) -> list[str]:
+    """Plain strings with `{name}` in them: the player forgot the `f` of an f-string."""
+    inside = {
+        id(v) for node in ast.walk(tree) if isinstance(node, ast.JoinedStr) for v in ast.walk(node)
+    }
+    found = []
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in inside
+            and re.search(r"\{[A-Za-z_]\w*\}", node.value)
+        ):
+            found.append(
+                f"line {node.lineno}: {node.value!r} has {{ }} but no `f` in front of the quote, "
+                "so Python prints the braces as they are. Put `f` before the first quote"
+            )
+    return found
+
+
+def returns_only_inside_if(tree: ast.Module) -> list[str]:
+    """Functions whose only `return`s sit inside an `if`, so they sometimes return None."""
+    problems = []
+    for fn in functions(tree):
+        top = [n for n in fn.body if isinstance(n, ast.Return)]
+        nested = [
+            n
+            for stmt in fn.body
+            if isinstance(stmt, ast.If)
+            for n in ast.walk(stmt)
+            if isinstance(n, ast.Return)
+        ]
+        has_else = any(isinstance(s, ast.If) and s.orelse for s in fn.body)
+        if nested and not top and not has_else:
+            line = nested[-1].lineno
+            problems.append(
+                f"`{fn.name}()`: your `return` on line {line} is inside the `if`, so it only "
+                "runs when the `if` is True. The rest of the time the function hands back "
+                "nothing (`None`). Move the `return` out to 4 spaces, under the `if`"
+            )
     return problems

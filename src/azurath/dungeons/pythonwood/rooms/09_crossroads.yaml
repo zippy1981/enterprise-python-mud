@@ -51,7 +51,7 @@ pages:
 
       * Python checks from the **top** and runs only the **first** block whose
         question is True.
-      * `else` has no question and no condition. It just ends with `:`.
+      * `else` doesn't ask a question. It just ends with `:`.
       * Every `if`, `elif` and `else` line ends with a **colon**, and the lines
         inside are pushed in by **4 spaces**.
   - title: Inside or after?

@@ -26,26 +26,28 @@ npc:
       "A docstring is the first line inside a function, in triple quotes. It says
       what the function is *for*. 'Does stuff' doesn't help anyone!"
 pages:
-  - title: How a guided path works
+  - title: Files, folders and imports
     body: |
-      In a **guided path** you don't write code from scratch. The practice file is
-      already full of code, but most of it is **switched off** with a `#` at the
-      start of the line. (Remember, Python skips anything after a `#`.)
+      Big projects split their code into several files, like chapters in a book.
 
-      Each **STEP** has a few choices. Only **one** is right. Your job:
+      | Word | Means |
+      |---|---|
+      | **module** | one `.py` file, like `rules.py` |
+      | **package** | a folder of modules with a file called `__init__.py` inside |
+      | **import** | borrow code from another file: `from critters.rules import MAX_HEALTH` |
+      | **docstring** | a sentence in `"""triple quotes"""` right under a `def`, saying what it does |
+      | **magic number** | a bare number like `100` in your code, with no name to say what it means |
 
-      1. `scaffold` to get the practice file, then `edit` it
-      2. read each STEP and decide which line is right
-      3. **uncomment** that line: delete the `#` **and the space after it**
-      4. `python` the file to see what it does, then `check`
+      Give magic numbers a **name** in CAPITALS, in one place:
+      `MAX_HEALTH = 100`. Then everyone knows what it means, and changing it
+      means changing one line.
 
-      > 💡 **The quick way to uncomment:** click on the line and press
-      > **Ctrl+/** (**Cmd+/** on a Mac). Press it again to comment the line back out.
-      > Select several lines first to do them all at once.
+      An import names the folders and the file joined with dots, without the
+      `.py`: the file `practice/sorting_shed/rules.py` is
+      `practice.sorting_shed.rules`.
 
-      If you uncomment a wrong choice, Python will often tell you with an error.
-      That's fine! Comment it out again and try another. When you've finished, the
-      next room asks you to write the same kind of code yourself.
+      > 🔁 **Guided path reminder:** uncomment the right line in each STEP
+      > (Ctrl+/ or Cmd+/), `python` the file, then `check`.
   - title: Step by step
     body: |
       This time there are **two** practice files, in a little package:

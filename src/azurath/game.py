@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import difflib
 import os
+import re
 import shlex
 import shutil
 from collections.abc import Callable
@@ -25,6 +26,31 @@ from azurath.state import PlayerState
 from azurath.workspace import Workspace
 
 QUIT = object()
+
+# Programs players type without the `!` that runs them in the terminal.
+SHELL_PROGRAMS = {
+    "uv",
+    "pip",
+    "pip3",
+    "git",
+    "python3",
+    "mkdir",
+    "cd",
+    "rm",
+    "mv",
+    "cp",
+    "touch",
+    "echo",
+    "node",
+    "npm",
+    "go",
+    "dir",
+    "cls",
+    "clear",
+    "ruff",
+    "pwsh",
+    "powershell",
+}
 
 # Exit codes a program reports when Ctrl+C stopped it: 130 (shells, and our own
 # KeyboardInterrupt handler), -2 (killed by SIGINT on POSIX), 0xC000013A (Windows).
@@ -90,6 +116,8 @@ class Game:
                 f"not {self.dungeon.id!r}. Pick a different --workspace."
             )
         self.state = saved or PlayerState.new(self.dungeon.id, self.dungeon.start)
+        self.last_report: Report | None = None  # the last `check`, so hints can aim at it
+        self.last_report_room: str | None = None
         # A front end other than the terminal (azurath.session) can open files itself:
         # given the absolute path and the workspace-relative one, it returns True if it
         # took care of it, so no terminal editor is launched.
@@ -223,6 +251,9 @@ class Game:
             else:
                 guess = difflib.get_close_matches(verb, list(_LOOKUP), n=1)
                 tip = f" Did you mean `{guess[0]}`?" if guess else ""
+                if verb in SHELL_PROGRAMS:
+                    shown = escape(line)
+                    tip = f" To run `{shown}` as a terminal command, put `!` in front: `!{shown}`"
                 self.out.warn(f"I don't know how to '{verb}'.{tip} Type `help` for commands.")
                 return None
         self.save()
@@ -419,8 +450,8 @@ class Game:
             npc = room.npc
             self.out.say(f"[bold]{npc.name}[/bold] is here.  [dim](talk {npc.handle})[/dim]")
         if room.pages:
-            read = self.state.pages.get(room.id, 0)
             total = len(room.pages)
+            read = self.state.pages_read(room.id, total)
             progress = f"[dim](read · {read}/{total} read)[/dim]"
             self.out.say(f"A tome lies open: [bold]{total} pages[/bold]  {progress}")
         if room.quest:
@@ -544,9 +575,9 @@ class Game:
 
     @command("pages", "toc", help="List the pages in this room's tome.")
     def cmd_pages(self, arg: str) -> None:
-        last = self.state.pages.get(self.room.id, 0)
+        unread = set(self.state.unread_pages(self.room.id, len(self.room.pages)))
         for i, page in enumerate(self.room.pages, start=1):
-            mark = "[green]✔[/green]" if i <= last else " "
+            mark = "[green]✔[/green]" if i not in unread else " "
             self.out.say(f" {mark} {i}. {page.title}")
 
     @command("next", help="Read the next page.")
@@ -614,6 +645,7 @@ class Game:
             return None
         with self.console.status("The runes examine your code…"):
             report = run_check(self.dungeon, quest.check, self.ws)
+        self.last_report, self.last_report_room = report, room.id
         self.out.report(report, f"Check: {quest.title}")
         if report.passed:
             self._complete(room, report)
@@ -695,14 +727,45 @@ class Game:
         if not quest or not quest.hints:
             self.out.warn("No hints here.")
             return
-        shown = self.state.hints.get(self.room.id, 0)
-        if shown < len(quest.hints):
-            shown += 1
-            self.state.hints[self.room.id] = shown
-        for i, hint in enumerate(quest.hints[:shown], start=1):
-            self.out.panel(hint, f"💡 Hint {i}/{len(quest.hints)}", style="yellow")
-        if shown == len(quest.hints):
-            self.out.say("[dim]Out of hints. `solution` shows the reference answer.[/dim]")
+        room_id = self.room.id
+        seen = self.state.seen_hints(room_id)
+        unseen = [i for i in range(len(quest.hints)) if i not in seen]
+        if not unseen:
+            for i, hint in enumerate(quest.hints, start=1):
+                self.out.panel(hint, f"💡 Hint {i}/{len(quest.hints)}", style="yellow")
+            self.out.say("[dim]That's every hint. `solution` shows the reference answer.[/dim]")
+            return
+        index = self._hint_for_failure(quest.hints, unseen)
+        self.state.see_hint(room_id, index)
+        self.out.panel(
+            quest.hints[index], f"💡 Hint {index + 1}/{len(quest.hints)}", style="yellow"
+        )
+        left = len(unseen) - 1
+        more = f"{left} more: `hint` again" if left else "that was the last one"
+        self.out.say(f"[dim]({more} · `hints` shows the ones you've seen)[/dim]")
+
+    def _hint_for_failure(self, hints: list[str], unseen: list[int]) -> int:
+        """The hint about the first STEP your last check failed, else the next one."""
+        report = self.last_report if self.last_report_room == self.room.id else None
+        if report is not None:
+            for item in report.items:
+                if item.ok or item.optional:
+                    continue
+                for match in re.finditer(r"STEP (\d+)", f"{item.description} {item.detail or ''}"):
+                    for i in unseen:
+                        if re.search(rf"\bSTEP {match.group(1)}\b", hints[i]):
+                            return i
+        return unseen[0]
+
+    @command("hints", help="Show the hints you've already seen in this room.")
+    def cmd_hints(self, arg: str) -> None:
+        quest = self.room.quest
+        seen = self.state.seen_hints(self.room.id)
+        if not quest or not seen:
+            self.out.info("No hints seen here yet. Type `hint` for one.")
+            return
+        for i in sorted(seen):
+            self.out.panel(quest.hints[i], f"💡 Hint {i + 1}/{len(quest.hints)}", style="yellow")
 
     @command(
         "scaffold",
@@ -712,7 +775,10 @@ class Game:
     def cmd_scaffold(self, arg: str) -> None:
         quest = self.room.quest
         if not quest or not quest.scaffold:
-            self.out.warn("This quest has no starter files. You start from a blank page.")
+            self.out.warn(
+                "This quest has no starter files. Type `quest` to see which files to make "
+                "or change."
+            )
             return
         for target, source in quest.scaffold.items():
             if self.ws.exists(target):
@@ -721,8 +787,16 @@ class Game:
             content = self.dungeon.room_text(self.room.id, "scaffold", source)
             self.ws.write(target, content)
             self.out.ok(f"wrote {target}")
-        first = next(iter(quest.scaffold))
+        first = self._file_to_edit(quest.scaffold)
         self.out.say(f"[dim]Next: `edit {first}` (or open it in your editor), then `check`.[/dim]")
+
+    def _file_to_edit(self, scaffold: dict[str, str]) -> str:
+        """The starter file with work in it (STEPs or TODOs), not an empty __init__.py."""
+        for target, source in scaffold.items():
+            text = self.dungeon.room_text(self.room.id, "scaffold", source)
+            if "STEP" in text or "TODO" in text:
+                return target
+        return next((t for t in scaffold if not t.endswith("__init__.py")), next(iter(scaffold)))
 
     @command(
         "solution",
@@ -981,7 +1055,7 @@ class Game:
     def _which_python(self) -> str:
         if self.ws.venv_python():
             return "using your project's .venv"
-        return "using the game's Python; your project has no .venv yet"
+        return "using the game's Python"
 
     def _args(self, arg: str) -> list[str]:
         try:
@@ -1051,6 +1125,9 @@ class Game:
     @command("log", "history", help="Show your repo's git history (one commit per quest).")
     def cmd_log(self, arg: str) -> None:
         result = self.ws.git("log", "--oneline", "--decorate", "-n", "30")
+        if not result.ok:
+            self.out.info("No save points (commits) yet. You get one each time you finish a quest.")
+            return
         self.console.print(result.output or "no commits yet", highlight=False)
 
     @command("workspace", "where", "pwd", help="Show where your project lives and how to open it.")

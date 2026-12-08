@@ -10,6 +10,7 @@
   let layout = {};
   let currentFile = null;
   let dirty = false;
+  let revision = 0; // bumped on every edit, so a slow save can tell if you typed meanwhile
 
   function sessionStorageGet(key) {
     try { return sessionStorage.getItem(key); } catch { return null; }
@@ -32,13 +33,18 @@
   }
 
   async function run(line, where) {
+    const verb = line.trim().split(" ")[0];
     document.body.classList.add("busy");
     try {
+      // The game checks the file on disk: save what's in the editor first, so it
+      // grades what you see.
+      if (dirty && currentFile && ["check", "verify"].includes(verb)) await save();
       const data = await api("POST", "/api/run", { line });
       const before = snapshot;
       update(data);
       showOutput(data.result.html, where || outputFor(line));
       if (data.result.opened.length) openFile(data.result.opened[0]);
+      else if (currentFile && makesFiles(verb, line)) refreshFiles().catch(() => {});
       celebrate(before, data.snapshot);
       if (data.result.quit) showOutput("<b>The game has stopped. Close this tab.</b>", "story-out");
     } catch (err) {
@@ -46,6 +52,10 @@
     } finally {
       document.body.classList.remove("busy");
     }
+  }
+
+  function makesFiles(verb, line) {
+    return ["scaffold", "solution", "python", "pytest", "sh", "goto", "go"].includes(verb) || line.startsWith("!");
   }
 
   function outputFor(line) {
@@ -216,23 +226,40 @@
     if (wanted) box.value = wanted;
   }
 
+  // While the editor's text is being replaced (opening a file, clicking a card), it's
+  // read-only: anything typed meanwhile would be overwritten by the answer.
+  async function replacingEditor(work) {
+    const editor = $("editor");
+    editor.readOnly = true;
+    try {
+      return await work();
+    } finally {
+      editor.readOnly = false;
+    }
+  }
+
   async function openFile(path) {
     if (dirty && currentFile && !confirm(`Discard your unsaved changes to ${currentFile}?`)) return;
-    switchTab("code");
-    await refreshFiles(path);
-    const data = await api("GET", `/api/file?path=${encodeURIComponent(path)}`);
-    currentFile = path;
-    $("editor").value = data.content;
-    setDirty(false);
-    drawSteps(data.steps);
+    switchTab("code", { open: false });
+    await replacingEditor(async () => {
+      await refreshFiles(path);
+      const data = await api("GET", `/api/file?path=${encodeURIComponent(path)}`);
+      currentFile = path;
+      $("editor").value = data.content;
+      setDirty(false);
+      drawSteps(data.steps);
+    });
   }
 
   async function save() {
     if (!currentFile) return;
+    const saving = revision;
     const data = await api("PUT", "/api/file", { path: currentFile, content: $("editor").value });
-    setDirty(false);
     drawSteps(data.steps);
-    $("save-state").textContent = "saved";
+    if (revision === saving) {
+      setDirty(false);
+      $("save-state").textContent = "saved";
+    } // else: you typed while it saved, and those changes are still unsaved
   }
 
   function setDirty(value) {
@@ -269,15 +296,17 @@
   }
 
   async function choose(step, index) {
-    if (dirty) await save();
-    try {
-      const data = await api("POST", "/api/choose", { path: currentFile, step, index });
-      $("editor").value = data.content;
-      setDirty(false);
-      drawSteps(data.steps);
-    } catch (err) {
-      showOutput(escapeHtml(err.message), "code-out");
-    }
+    await replacingEditor(async () => {
+      try {
+        if (dirty) await save();
+        const data = await api("POST", "/api/choose", { path: currentFile, step, index });
+        $("editor").value = data.content;
+        setDirty(false);
+        drawSteps(data.steps);
+      } catch (err) {
+        showOutput(escapeHtml(err.message), "code-out");
+      }
+    });
   }
 
   // --- little helpers ------------------------------------------------------------------
@@ -337,10 +366,13 @@
     return out.join("");
   }
 
-  function switchTab(name) {
+  function switchTab(name, { open = true } = {}) {
     for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("active", b.dataset.tab === name);
     for (const t of document.querySelectorAll(".tab")) t.hidden = t.id !== `tab-${name}`;
-    if (name === "code" && !currentFile) refreshFiles().then(() => $("file").value && openFile($("file").value));
+    if (name !== "code" || !open) return;
+    // New files (a scaffold, a program's output) show up in the list whenever you come back.
+    if (!currentFile) refreshFiles().then(() => $("file").value && openFile($("file").value));
+    else refreshFiles().catch(() => {});
   }
 
   function activeTab() {
@@ -370,13 +402,18 @@
     run(`python ${currentFile}`, "code-out");
   });
   const editor = $("editor");
-  editor.addEventListener("input", () => setDirty(true));
+  editor.addEventListener("input", () => {
+    revision += 1;
+    setDirty(true);
+  });
   editor.addEventListener("keydown", (event) => {
     if (event.key === "Tab") { // Tab types 4 spaces, the Pythonwood way
       event.preventDefault();
+      if (editor.readOnly) return;
       const { selectionStart: a, selectionEnd: b, value } = editor;
       editor.value = value.slice(0, a) + "    " + value.slice(b);
       editor.selectionStart = editor.selectionEnd = a + 4;
+      revision += 1;
       setDirty(true);
     } else if ((event.ctrlKey || event.metaKey) && event.key === "s") {
       event.preventDefault();
@@ -387,7 +424,13 @@
   api("GET", "/api/state")
     .then((data) => {
       update(data);
-      run("look", "story-out");
+      // The first load starts the game: show what it said (git set-up, warnings).
+      if (data.result) {
+        showOutput(data.result.html, "story-out");
+        if (data.result.quit) showOutput(data.result.html + "<b>The game has stopped. Close this tab.</b>", "story-out");
+      } else {
+        run("look", "story-out");
+      }
     })
     .catch((err) => {
       document.body.innerHTML = `<p style="padding:24px">Couldn't reach the game: ${escapeHtml(err.message)}. Open it from the address the game printed.</p>`;

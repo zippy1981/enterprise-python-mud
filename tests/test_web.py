@@ -110,6 +110,31 @@ def test_a_hand_edited_file_is_refused() -> None:
         guided.choose(STARTER, STARTER, "1", 8)
 
 
+def test_a_card_never_overwrites_a_line_edited_by_hand() -> None:
+    """Junie's review of #20: same line count, but the player's own code on a card's line."""
+    edited = STARTER.replace('# pet_name = "Pip"', 'pet_name = "Pippa the Great"')
+    with pytest.raises(guided.ChoiceError, match="edited by hand"):
+        guided.choose(STARTER, edited, "1", 0)
+    # One line added above and one removed below: the count matches, the lines don't.
+    lines = STARTER.splitlines()
+    shifted = "\n".join(["import random", *lines[:-1]]) + "\n"
+    with pytest.raises(guided.ChoiceError):
+        guided.choose(STARTER, shifted, "1", 0)
+
+
+def test_a_failed_save_keeps_the_old_file(tmp_path: Path) -> None:
+    from azurath.web.server import write_safely
+
+    target = tmp_path / "hello.py"
+    target.write_text("print('my work')\n", encoding="utf-8")
+    with pytest.raises(UnicodeEncodeError):
+        write_safely(target, "print('\ud800')\n")  # a lone surrogate can't be saved
+    assert target.read_text(encoding="utf-8") == "print('my work')\n"
+    assert [p.name for p in tmp_path.iterdir()] == ["hello.py"]  # no temp file left behind
+    write_safely(target, "print('new')\n")
+    assert target.read_text(encoding="utf-8") == "print('new')\n"
+
+
 # --- the HTTP API -------------------------------------------------------------------------
 
 TOKEN = "test-token"
@@ -155,6 +180,8 @@ def test_the_api_needs_the_token_and_a_local_host(server: str) -> None:
 def test_playing_through_the_api(server: str) -> None:
     status, state = call(server, "GET", "/api/state")
     assert status == 200
+    assert "Create it now?" in state["result"]["text"]  # what the start said is shown
+    assert "result" not in call(server, "GET", "/api/state")[1]  # only the first time
     snap = state["snapshot"]
     assert snap["dungeon"] == "pythonwood" and set(state["layout"]) == {
         r["id"] for r in snap["map"]

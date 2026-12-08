@@ -170,6 +170,17 @@ def choose(starter: str, current: str, step: str, index: int) -> str:
     match = [s for s in parse_steps(starter) if s.label == step]
     if not match or not 0 <= index < len(match[0].choices):
         raise ChoiceError(f"There's no choice {index + 1} in STEP {step}.")
+    # Every line a card would change must still be that card's line, commented (as in the
+    # starter) or not. A line edited by hand, or a file whose lines moved (one added
+    # here and one removed there), is the player's own code: don't overwrite it.
+    for choice in match[0].choices:
+        for n, code in zip(choice.lines, choice.code, strict=True):
+            if lines[n] not in (start_lines[n], code):
+                raise ChoiceError(
+                    f"Line {n + 1} of your file isn't one of STEP {step}'s cards any more "
+                    "(it was edited by hand), so clicking a card could overwrite your code. "
+                    "Finish this STEP in the editor, or `scaffold` a fresh copy."
+                )
     for i, choice in enumerate(match[0].choices):
         for n, code in zip(choice.lines, choice.code, strict=True):
             lines[n] = code if i == index else start_lines[n]

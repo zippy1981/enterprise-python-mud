@@ -20,6 +20,7 @@ API (all JSON; send the token as ``X-Azurath-Token``):
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import threading
 import webbrowser
@@ -60,10 +61,23 @@ class WebGame:
         return self.session.game
 
     def state(self) -> dict[str, Any]:
+        """The game's state. The first call starts the game, and includes what it said
+        (git warnings, the first commit) as ``result``."""
         with self.lock:
             if not self.session.started:
-                self.session.start()
+                result = self.session.start()
+                return {"result": self._result(result), **self._state()}
             return self._state()
+
+    @staticmethod
+    def _result(result: Any) -> dict[str, Any]:
+        return {
+            "command": result.command,
+            "html": result.html,
+            "text": result.text,
+            "opened": result.opened,
+            "quit": result.quit,
+        }
 
     def _state(self) -> dict[str, Any]:
         return {
@@ -74,16 +88,7 @@ class WebGame:
     def run(self, line: str) -> dict[str, Any]:
         with self.lock:
             result = self.session.run(line)
-            return {
-                "result": {
-                    "command": result.command,
-                    "html": result.html,
-                    "text": result.text,
-                    "opened": result.opened,
-                    "quit": result.quit,
-                },
-                **self._state(),
-            }
+            return {"result": self._result(result), **self._state()}
 
     # --- files ---------------------------------------------------------------------------
 
@@ -132,8 +137,7 @@ class WebGame:
     def write(self, rel: str, content: str) -> dict[str, Any]:
         with self.lock:
             target = self.path(rel)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8", newline="\n")
+            write_safely(target, content)
             return {"path": rel, "saved": True, "steps": self._steps(rel, content)}
 
     def choose(self, rel: str, step: str, index: int) -> dict[str, Any]:
@@ -144,9 +148,24 @@ class WebGame:
             target = self.path(rel)
             current = target.read_text(encoding="utf-8") if target.is_file() else starter
             content = guided.choose(starter, current, step, index)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8", newline="\n")
+            write_safely(target, content)
             return {"path": rel, "content": content, "steps": self._steps(rel, content)}
+
+
+def write_safely(target: Path, content: str) -> None:
+    """Replace ``target`` only once the new text is safely on disk.
+
+    ``write_text`` empties the file first, so text that can't be encoded, or a full
+    disk, would leave the player's saved work empty.
+    """
+    data = content.encode("utf-8")  # fails here, before the old file is touched
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(f".{target.name}.{secrets.token_hex(4)}.saving")
+    try:
+        temp.write_bytes(data)
+        os.replace(temp, target)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def make_handler(web: WebGame, token: str) -> type[BaseHTTPRequestHandler]:
